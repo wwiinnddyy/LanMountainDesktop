@@ -2993,6 +2993,61 @@ func TestS3UpdateSourceRoutingAndFallback(t *testing.T) {
 	if got := readAll(src.Open(context.Background(), srv.URL+"/fallback/only-github.tar.gz")); got != "from-github" {
 		t.Fatalf("expected GitHub fallback hit, got %q", got)
 	}
+
+	// Verify HTTP 403 on S3 falls back seamlessly to GitHub for BOTH stable AND rc channels!
+	var fbSrv *httptest.Server
+	fbSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/updates/rc/update-windows-amd64.json", "/updates/stable/update-windows-amd64.json",
+			"/updates/rc/app-1.0.0-rc.3.tar.gz", "/updates/stable/app-1.0.0-rc.3.tar.gz":
+			http.Error(w, "AccessDenied", http.StatusForbidden)
+		case "/gh/releases":
+			if r.Header.Get("User-Agent") == "" {
+				http.Error(w, "missing User-Agent", http.StatusForbidden)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `[
+				{"tag_name":"v1.0.0-rc.4","draft":true,"prerelease":true,"assets":[{"name":"update-windows-amd64.json","browser_download_url":"%s/gh/dl/rc4.json"}]},
+				{"tag_name":"v1.0.0-rc.2","draft":false,"prerelease":true,"assets":[{"name":"update-windows-amd64.json","browser_download_url":"%s/gh/dl/rc2.json"}]},
+				{"tag_name":"v1.0.0-rc.3","draft":false,"prerelease":true,"assets":[{"name":"update-windows-amd64.json","browser_download_url":"%s/gh/dl/rc3.json"}]},
+				{"tag_name":"v0.9.9","draft":false,"prerelease":true,"assets":[]}
+			]`, fbSrv.URL, fbSrv.URL, fbSrv.URL)
+		case "/gh/dl/rc3.json":
+			_, _ = w.Write([]byte(`{"version":"1.0.0-rc.3"}`))
+		case "/gh/releases/latest/download/update-windows-amd64.json":
+			_, _ = w.Write([]byte(`{"version":"1.0.0-stable-fb"}`))
+		case "/gh/releases/download/v1.0.0-rc.3/app-1.0.0-rc.3.tar.gz":
+			_, _ = w.Write([]byte("from-github-after-403"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer fbSrv.Close()
+
+	fbSrc := &s3UpdateSource{
+		baseURL:      fbSrv.URL + "/updates",
+		githubFeed:   fbSrv.URL + "/gh/releases",
+		githubAPIURL: fbSrv.URL + "/gh/releases",
+		httpClient:   fbSrv.Client(),
+		goos:         "windows",
+		goarch:       "amd64",
+	}
+
+	if got := readAll(fbSrc.Manifest(context.Background(), true)); got != `{"version":"1.0.0-rc.3"}` {
+		t.Fatalf("expected RC S3 403 -> GitHub v1.0.0-rc.3 fallback, got %s", got)
+	}
+	if got := readAll(fbSrc.Manifest(context.Background(), false)); got != `{"version":"1.0.0-stable-fb"}` {
+		t.Fatalf("expected stable S3 403 -> GitHub latest fallback, got %s", got)
+	}
+	if got := readAll(fbSrc.Open(context.Background(), fbSrv.URL+"/gh/releases/download/v1.0.0-rc.3/app-1.0.0-rc.3.tar.gz")); got != "from-github-after-403" {
+		t.Fatalf("expected archive S3 403 -> GitHub fallback, got %s", got)
+	}
+
+	if compareReleaseVersions("v1.0.0", "v1.0.0-rc.3") <= 0 ||
+		compareReleaseVersions("v1.0.0-rc.10", "v1.0.0-rc.3") <= 0 ||
+		compareReleaseVersions("v1.0.0-rc.3", "v1.0.0-rc.2") <= 0 {
+		t.Fatal("semver comparison ordering mismatch")
+	}
 }
 
 func TestI18nLiveSwitchAndPersistence(t *testing.T) {
