@@ -38,6 +38,7 @@ type App struct {
 	pluginMarketLoading  bool
 	pluginMarketErr      string
 	pluginInstallingID   string
+	pluginWindows        map[string]*pluginWindowState
 	updateChecking       bool
 	updateInstalling     bool
 	updateReady          bool
@@ -1004,6 +1005,13 @@ func (a *App) applyWindowAppearance() {
 		a.widgetLibWin.SetVibrancy(boardVib)
 		a.widgetLibWin.SetWindowButtonsTheme(src)
 		a.widgetLibWin.SetAlwaysOnTop(auxTop)
+	}
+	for _, st := range a.pluginWindows {
+		if st.win != nil && !st.win.IsDestroyed() {
+			st.win.SetVibrancy(boardVib)
+			st.win.SetWindowButtonsTheme(src)
+			st.win.SetAlwaysOnTop(auxTop)
+		}
 	}
 }
 

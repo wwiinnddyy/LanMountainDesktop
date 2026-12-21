@@ -27,6 +27,7 @@ type LoadedPlugin struct {
 	Dir      string
 	Enabled  bool
 	Runtime  Runtime
+	Hooks    HostHooks
 	LoadErr  string
 }
 
@@ -39,6 +40,7 @@ type Manager struct {
 	plugins         []*LoadedPlugin
 	disabled        map[string]bool
 	pendingRestart  bool
+	hooks           HostHooks
 	onDisabledSaved func([]string)
 }
 
@@ -80,6 +82,17 @@ func (m *Manager) SetDisabledPersistence(fn func([]string)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.onDisabledSaved = fn
+}
+
+// SetHostHooks registers host callbacks exposed to plugins (open/close windows,
+// open browser URLs, and refresh widgets).
+func (m *Manager) SetHostHooks(hooks HostHooks) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.hooks = hooks
+	for _, p := range m.plugins {
+		p.Hooks = hooks
+	}
 }
 
 // Dir returns the managed plugins directory path.
@@ -165,10 +178,14 @@ func (m *Manager) Scan() error {
 			continue
 		}
 		entryPath := filepath.Join(pDir, filepath.FromSlash(manifest.Entry))
+		m.mu.RLock()
+		hooks := m.hooks
+		m.mu.RUnlock()
 		lp := &LoadedPlugin{
 			Manifest: manifest,
 			Dir:      pDir,
 			Enabled:  !disabled[manifest.ID],
+			Hooks:    hooks,
 		}
 		if _, err := os.Stat(entryPath); err != nil {
 			lp.LoadErr = fmt.Sprintf("missing entry file %q", manifest.Entry)

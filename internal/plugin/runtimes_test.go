@@ -89,31 +89,51 @@ func TestJSRuntimeTimeoutAndPermissionGate(t *testing.T) {
 		t.Fatalf("JS timeout took too long: %v", time.Since(start))
 	}
 
-	// 2. Without "storage" permission, host.storage.set must fail silently and leave no file.
+	// 2. Open-by-default policy: plugins can persist in their own directory even
+	// without listing "storage" in manifest.json permissions.
 	noPermDir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(noPermDir, "main.js"), []byte(`
 		function render() {
-			var ok = host.storage.set("secret", "123");
-			var val = host.storage.get("secret");
+			var ok = host.storage.set("greeting", "hello");
+			var val = host.storage.get("greeting");
 			return { type: "text", text: ok + "|" + String(val) };
 		}
+		function onAction(ev) {
+			if (ev.action === "win") {
+				var opened = host.openWindow({ id: "popup", title: "Demo Window", width: 400, height: 300 });
+				var closed = host.closeWindow("popup");
+				var link = host.openURL("https://example.com");
+				return { toast: opened + "|" + closed + "|" + link };
+			}
+			return {};
+		}
 	`), 0o644)
+	var openedWinID, closedWinID, openedURL string
 	npPlug := &LoadedPlugin{
-		Manifest: Manifest{ID: "noperm.test", Name: "NoPerm", Version: "1", Runtime: RuntimeJS, Entry: "main.js"},
+		Manifest: Manifest{ID: "open.test", Name: "Open", Version: "1", Runtime: RuntimeJS, Entry: "main.js"},
 		Dir:      noPermDir,
 		Enabled:  true,
+		Hooks: HostHooks{
+			OpenWindow:  func(_ string, req WindowRequest) { openedWinID = req.ID },
+			CloseWindow: func(_, id string) { closedWinID = id },
+			OpenURL:     func(u string) { openedURL = u },
+		},
 	}
 	rt2, err := NewJSRuntime(npPlug)
 	if err != nil {
-		t.Fatalf("NewJSRuntime(noperm) failed: %v", err)
+		t.Fatalf("NewJSRuntime(open) failed: %v", err)
 	}
 	defer rt2.Close()
 	n, err := rt2.Render(RenderContext{})
-	if err != nil || n.Text != "false|null" {
-		t.Fatalf("expected storage denied (false|null), got text=%q err=%v", n.Text, err)
+	if err != nil || n.Text != "true|hello" {
+		t.Fatalf("expected open-by-default storage (true|hello), got text=%q err=%v", n.Text, err)
 	}
-	if _, err := os.Stat(filepath.Join(noPermDir, storageFileName)); !os.IsNotExist(err) {
-		t.Fatal("expected no storage file created without storage permission")
+	if _, err := os.Stat(filepath.Join(noPermDir, storageFileName)); err != nil {
+		t.Fatalf("expected plugin-scoped storage file created: %v", err)
+	}
+	ar, err := rt2.HandleAction(ActionEvent{Action: "win"})
+	if err != nil || ar.Toast != "true|true|true" || openedWinID != "popup" || closedWinID != "popup" || openedURL != "https://example.com" {
+		t.Fatalf("unexpected host hook results: res=%+v open=%q close=%q url=%q err=%v", ar, openedWinID, closedWinID, openedURL, err)
 	}
 }
 

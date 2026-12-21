@@ -130,6 +130,59 @@ func TestSchedulePluginPortEndToEnd(t *testing.T) {
 	if _, ok := a.Widgets.Lookup(plugin.WidgetKind(p.Manifest.ID, "today_board")); !ok {
 		t.Fatal("expected today_board registered in WidgetRegistry")
 	}
+
+	// Test plugin-defined standalone window ("新建日程") end-to-end!
+	actRes, err := p.Runtime.HandleAction(plugin.ActionEvent{
+		WidgetID: "today_board",
+		Action:   "open_new_plan",
+	})
+	if err != nil {
+		t.Fatalf("open_new_plan failed: %v", err)
+	}
+	if actRes.OpenWindow == nil || actRes.OpenWindow.ID != "new_plan" || actRes.OpenWindow.Title != "新建日程" {
+		t.Fatalf("expected OpenWindow request for new_plan, got: %+v", actRes.OpenWindow)
+	}
+
+	// Stage window state directly (headless ui.Tester without OS window loop).
+	winSt := a.ensurePluginWindowState(p, *actRes.OpenWindow)
+	ttW := ui.NewTester(func() { a.renderPluginWindowView(winSt) }, 440, 420)
+	ttW.Frame()
+	for _, must := range []string{"新建日程", "日程标题", "专注", "日程", "待办", "优先级", "添加到日程", "取消"} {
+		if !ttW.HasText(must) {
+			t.Fatalf("expected %q inside plugin-defined window, got texts=%v", must, ttW.Texts())
+		}
+	}
+
+	if os.Getenv("LAN_RENDER_SCHEDULE_PREVIEW") == "1" {
+		outDir := `C:\Users\lincu\.gemini\antigravity\brain\298ed353-0987-43fe-83b1-27822d058eb0\scratch`
+		_ = os.MkdirAll(outDir, 0o755)
+		f, _ := os.Create(filepath.Join(outDir, "schedule_plugin_window.png"))
+		defer f.Close()
+		_ = png.Encode(f, ttW.Image())
+	}
+
+	// Fill input fields & switch kind -> submit saves straight into shared storage!
+	winSt.inputSig("title", "").Set("联调 macOS 置底")
+	winSt.inputSig("start", "").Set("15:00")
+	winSt.inputSig("end", "").Set("16:00")
+	if err := ttW.Click("专注"); err != nil {
+		t.Fatalf("click 专注 failed: %v", err)
+	}
+	if err := ttW.Click("添加到日程"); err != nil {
+		t.Fatalf("click 添加到日程 failed: %v", err)
+	}
+	ttW.Frame()
+
+	// Verify the new item now renders in today_board!
+	nBoardAfter, err := p.Runtime.Render(plugin.RenderContext{
+		PluginID: p.Manifest.ID, WidgetID: "today_board", Width: 480, Height: 480, ColSpan: 4, RowSpan: 4, NowUnix: now,
+	})
+	if err != nil {
+		t.Fatalf("render today_board after window save failed: %v", err)
+	}
+	if !strings.Contains(nodeTextDump(nBoardAfter), "联调 macOS 置底") {
+		t.Fatalf("expected newly created item in today_board, got: %s", nodeTextDump(nBoardAfter))
+	}
 }
 
 func nodeTextDump(n plugin.Node) string {

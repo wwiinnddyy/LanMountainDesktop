@@ -509,9 +509,124 @@ function renderTodayBoard(ctx, items, d) {
         type: "row",
         style: { gap: 6, align: "center", justify: "between" },
         children: [
-          { type: "button", text: "+ 新增", action: "add_quick" },
+          { type: "button", text: "+ 新建", action: "open_new_plan" },
           { type: "button", text: "清除已完成", action: "clear_done" },
           { type: "button", text: "重置示例", action: "reset_demo" }
+        ]
+      }
+    ]
+  };
+}
+
+function renderNewPlanWindow(ctx) {
+  var cfg = ctx.config || {};
+  var kind = cfg.kind || "focus";
+  var priority = cfg.priority || "normal";
+  var inputs = ctx.inputs || {};
+  var accent = "#2563eb";
+  var d = nowDate(ctx.nowUnix);
+  var defStart = formatMinutes(Math.min(23 * 60, Math.ceil(currentMinutes(d) / 15) * 15));
+  var defEnd = formatMinutes(Math.min(23 * 60 + 55, parseMinutes(defStart) + 45));
+
+  var kindBtn = function (id, lbl) {
+    var active = kind === id;
+    return {
+      type: "button",
+      text: lbl,
+      action: "set_kind",
+      payload: id,
+      style: active ? { background: accent, color: "#ffffff" } : {}
+    };
+  };
+  var priBtn = function (id, lbl) {
+    var active = priority === id;
+    return {
+      type: "button",
+      text: lbl,
+      action: "set_priority",
+      payload: id,
+      style: active ? { background: "accent", color: "#ffffff" } : {}
+    };
+  };
+
+  return {
+    type: "column",
+    style: { gap: 12, grow: 1, justify: "between" },
+    children: [
+      {
+        type: "column",
+        style: { gap: 10 },
+        children: [
+          {
+            type: "column",
+            style: { gap: 4 },
+            children: [
+              { type: "text", text: "日程标题", style: { fontSize: 12, fontWeight: "semibold", color: "secondary" } },
+              { type: "input", action: "title", text: inputs.title || "", placeholder: "例如：准备产品周会、专注写代码" }
+            ]
+          },
+          {
+            type: "row",
+            style: { gap: 10 },
+            children: [
+              {
+                type: "column",
+                style: { gap: 4, grow: 1 },
+                children: [
+                  { type: "text", text: "开始时间（留空为全天）", style: { fontSize: 11, color: "muted" } },
+                  { type: "input", action: "start", text: inputs.start !== undefined ? inputs.start : defStart, placeholder: "HH:mm" }
+                ]
+              },
+              {
+                type: "column",
+                style: { gap: 4, grow: 1 },
+                children: [
+                  { type: "text", text: "结束时间", style: { fontSize: 11, color: "muted" } },
+                  { type: "input", action: "end", text: inputs.end !== undefined ? inputs.end : defEnd, placeholder: "HH:mm" }
+                ]
+              }
+            ]
+          },
+          {
+            type: "column",
+            style: { gap: 4 },
+            children: [
+              { type: "text", text: "类型", style: { fontSize: 12, fontWeight: "semibold", color: "secondary" } },
+              {
+                type: "row",
+                style: { gap: 8 },
+                children: [
+                  kindBtn("focus", "专注"),
+                  kindBtn("event", "日程"),
+                  kindBtn("task", "待办")
+                ]
+              }
+            ]
+          },
+          {
+            type: "column",
+            style: { gap: 4 },
+            children: [
+              { type: "text", text: "优先级", style: { fontSize: 12, fontWeight: "semibold", color: "secondary" } },
+              {
+                type: "row",
+                style: { gap: 8 },
+                children: [
+                  priBtn("high", "重要"),
+                  priBtn("normal", "普通"),
+                  priBtn("low", "低")
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        type: "row",
+        style: { gap: 8, justify: "end", align: "center" },
+        children: [
+          { type: "button", text: "取消", action: "cancel_win" },
+          { type: "button", text: "添加到日程", action: "save_plan", style: { background: accent, color: "#ffffff" } }
         ]
       }
     ]
@@ -531,9 +646,70 @@ module.exports = {
     return renderNextPlan(ctx, items, d);
   },
 
+  renderWindow: function (ctx) {
+    return renderNewPlanWindow(ctx);
+  },
+
+  onWindowAction: function (ev) {
+    var d = nowDate(0);
+    var items = loadItems(d);
+    if (ev.action === "set_kind") {
+      return { configPatch: { kind: ev.payload || "focus" } };
+    }
+    if (ev.action === "set_priority") {
+      return { configPatch: { priority: ev.payload || "normal" } };
+    }
+    if (ev.action === "cancel_win") {
+      return { closeWindow: ev.windowId || "new_plan" };
+    }
+    if (ev.action === "save_plan" || ev.action === "title_submit") {
+      var inputs = ev.inputs || {};
+      var cfg = ev.config || {};
+      var title = String(inputs.title || "").trim();
+      if (!title) {
+        return { toast: "请输入日程标题" };
+      }
+      var start = String(inputs.start || "").trim();
+      var end = String(inputs.end || "").trim();
+      if (start && parseMinutes(start) < 0) start = "";
+      if (end && parseMinutes(end) < 0) end = "";
+      var newItem = {
+        id: "u_" + (host.nowUnix() % 100000) + "_" + items.length,
+        title: title,
+        date: todayKey(d),
+        start: start,
+        end: start ? end : "",
+        kind: cfg.kind || "focus",
+        status: "active",
+        priority: cfg.priority || "normal"
+      };
+      items.push(newItem);
+      saveItems(items);
+      host.log("schedule window created: " + newItem.title);
+      return {
+        closeWindow: ev.windowId || "new_plan",
+        refreshWidgets: true,
+        toast: "已添加日程：" + newItem.title
+      };
+    }
+    return {};
+  },
+
   onAction: function (ev) {
     var d = nowDate(0);
     var items = loadItems(d);
+
+    if (ev.action === "open_new_plan") {
+      return {
+        openWindow: {
+          id: "new_plan",
+          title: "新建日程",
+          width: 440,
+          height: 348,
+          config: { kind: "focus", priority: "normal" }
+        }
+      };
+    }
 
     if (ev.action === "toggle" || ev.action === "done" || ev.action === "skip") {
       for (var i = 0; i < items.length; i++) {

@@ -32,6 +32,7 @@ func (a *App) InitPlugins() {
 	mgr := plugin.NewManager(dir, a.State.DisabledPlugins)
 	mgr.RegisterRuntime(plugin.RuntimeJS, plugin.NewJSRuntime)
 	mgr.RegisterRuntime(plugin.RuntimeWasm, plugin.NewWasmRuntime)
+	mgr.SetHostHooks(a.pluginHostHooks())
 	mgr.SetDisabledPersistence(func(ids []string) {
 		a.State.DisabledPlugins = ids
 		a.State.SaveLayout()
@@ -174,7 +175,7 @@ func (a *App) renderPluginWidget(c *ui.Context, t tinadecui.Tokens, p *plugin.Lo
 		s.Overflow(s.Clip),
 	))
 	root.Children(func() {
-		a.renderPluginNode(c, t, slotID, wd.ID, item, p, rootNode)
+		a.renderPluginNodeWithWin(c, t, slotID, wd.ID, &item, p, nil, rootNode)
 	})
 }
 
@@ -209,37 +210,56 @@ func (a *App) dispatchPluginAction(c *ui.Context, slotID, widgetID string, item 
 				}
 			}
 		})
+	} else if res.RefreshWidgets {
+		a.refreshAllSlotsForPlugin(p.Manifest.ID)
 	} else if slotID != "" {
 		// Still refresh this single card in case the plugin mutated internal state or host.storage.
 		a.bumpSlotConfig(slotID)
+	}
+	if res.OpenWindow != nil {
+		a.openPluginWindow(p, *res.OpenWindow)
+	}
+	if res.CloseWindow != "" {
+		a.closePluginWindow(p.Manifest.ID, res.CloseWindow)
 	}
 	if res.Toast != "" && c != nil {
 		c.Toast(res.Toast)
 	}
 }
 
-func (a *App) renderPluginNode(c *ui.Context, t tinadecui.Tokens, slotID, widgetID string, item grid.StackItem, p *plugin.LoadedPlugin, n plugin.Node) {
+func (a *App) renderPluginNodeWithWin(c *ui.Context, t tinadecui.Tokens, slotID, widgetID string, itemPtr *grid.StackItem, p *plugin.LoadedPlugin, winState *pluginWindowState, n plugin.Node) {
+	var item grid.StackItem
+	if itemPtr != nil {
+		item = *itemPtr
+	}
+	dispatch := func(act, pay string) {
+		if winState != nil {
+			a.dispatchPluginWindowAction(c, p, winState, act, pay)
+			return
+		}
+		a.dispatchPluginAction(c, slotID, widgetID, item, p, act, pay)
+	}
 	st := n.Style
 	switch strings.ToLower(strings.TrimSpace(n.Type)) {
 	case "row":
 		el := ui.Row().Style(applyPluginBoxStyle(t, st, true))
 		el.Children(func() {
 			for _, ch := range n.Children {
-				a.renderPluginNode(c, t, slotID, widgetID, item, p, ch)
+				a.renderPluginNodeWithWin(c, t, slotID, widgetID, itemPtr, p, winState, ch)
 			}
 		})
 	case "column":
 		el := ui.Column().Style(applyPluginBoxStyle(t, st, false))
 		el.Children(func() {
 			for _, ch := range n.Children {
-				a.renderPluginNode(c, t, slotID, widgetID, item, p, ch)
+				a.renderPluginNodeWithWin(c, t, slotID, widgetID, itemPtr, p, winState, ch)
 			}
 		})
 	case "box":
 		el := ui.Box().Style(applyPluginBoxStyle(t, st, false))
 		el.Children(func() {
 			for _, ch := range n.Children {
-				a.renderPluginNode(c, t, slotID, widgetID, item, p, ch)
+				a.renderPluginNodeWithWin(c, t, slotID, widgetID, itemPtr, p, winState, ch)
 			}
 		})
 	case "spacer":
@@ -356,7 +376,7 @@ func (a *App) renderPluginNode(c *ui.Context, t tinadecui.Tokens, slotID, widget
 				ui.Animate(&slotMicroTransition),
 			)).
 			OnClick(func() {
-				a.dispatchPluginAction(c, slotID, widgetID, item, p, act, pay)
+				dispatch(act, pay)
 			})
 		btn.Children(func() {
 			if ic := optionalPluginIcon(n.Icon); ic != nil {
@@ -386,7 +406,7 @@ func (a *App) renderPluginNode(c *ui.Context, t tinadecui.Tokens, slotID, widget
 				if nextPay == "" {
 					nextPay = strconv.FormatBool(!checked)
 				}
-				a.dispatchPluginAction(c, slotID, widgetID, item, p, act, nextPay)
+				dispatch(act, nextPay)
 			})
 		row.Children(func() {
 			boxBG := s.Transparent
@@ -424,6 +444,50 @@ func (a *App) renderPluginNode(c *ui.Context, t tinadecui.Tokens, slotID, widget
 				s.TextColor(fg),
 			))
 		})
+	case "input":
+		fieldKey := strings.TrimSpace(n.Action)
+		if fieldKey == "" {
+			fieldKey = "input"
+		}
+		var sig *ui.Signal[string]
+		if winState != nil {
+			sig = winState.inputSig(fieldKey, n.Text)
+		} else {
+			sig = ui.NewSignal(n.Text)
+		}
+		h := st.Height
+		if h <= 0 {
+			h = 34
+		}
+		rad := st.Radius
+		if rad <= 0 {
+			rad = tinadecui.RadiusControlMD
+		}
+		bg := resolvePluginColor(t, st.Background, t.Raised.Alpha(0.78))
+		bd := resolvePluginColor(t, st.BorderColor, t.BorderDefault)
+		fg := resolvePluginColor(t, st.Color, t.TextPrimary)
+		fs := st.FontSize
+		if fs <= 0 {
+			fs = t.Type.Compact
+		}
+		inp := ui.TextInput(sig).Placeholder(n.Placeholder)
+		if n.Action != "" {
+			act := n.Action
+			inp.OnSubmit(func() {
+				dispatch(act+"_submit", sig.Peek())
+			})
+		}
+		inp.Style(s.Of(
+			s.Width(s.Fill),
+			s.Height(h),
+			s.Padding(0, 10),
+			s.Radius(rad),
+			s.Background(bg),
+			s.BorderWidth(1),
+			s.BorderColor(bd),
+			s.FontSize(fs),
+			s.TextColor(fg),
+		))
 	case "canvas":
 		cmds := n.Draw
 		attrs := applyPluginBoxStyle(t, st, false)
