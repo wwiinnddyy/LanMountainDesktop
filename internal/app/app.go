@@ -35,6 +35,16 @@ type App struct {
 	pluginMarketLoading  bool
 	pluginMarketErr      string
 	pluginInstallingID   string
+	updateChecking       bool
+	updateInstalling     bool
+	updateReady          bool
+	updateUpToDate       bool
+	updateErr            string
+	updateProgress       float64
+	updateDownloaded     int64
+	updateTotal          int64
+	updateAvail          *mygo.Update
+	updateCheckedAt      time.Time
 	win               *mygo.Window
 	settingsWin       *mygo.Window
 	widgetSettingsWin *mygo.Window
@@ -206,6 +216,7 @@ func (a *App) ensureSignals() {
 		SettingsSectionWeather:    ui.NewScrollState(),
 		SettingsSectionAppearance: ui.NewScrollState(),
 		SettingsSectionPlugins:    ui.NewScrollState(),
+		SettingsSectionUpdates:    ui.NewScrollState(),
 		SettingsSectionSlot:       ui.NewScrollState(),
 	}
 	a.sliderSigs = map[string]*ui.Signal[float64]{}
@@ -984,6 +995,7 @@ func (a *App) applyWindowAppearance() {
 func (a *App) Run() error {
 	a.State.SetCanvasSize(1320, 840-a.State.StatusBarHeight()-a.State.DockReserveHeight())
 	_ = a.State.EnableDefaultPersistence()
+	mygo.Updater.SetPrereleases(a.State.ReceivePrereleases)
 	// Immediately synchronize reactive slotIDs, slotsRev, theme, vibrancy, and logo
 	// BEFORE creating the window so frame 0 renders the user's real saved board
 	// instantly with zero default-template flash or stall.

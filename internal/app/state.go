@@ -169,6 +169,7 @@ const (
 	SettingsSectionWeather    = "weather"
 	SettingsSectionAppearance = "appearance"
 	SettingsSectionPlugins    = "plugins"
+	SettingsSectionUpdates    = "updates"
 	SettingsSectionSlot       = "slot"
 )
 
@@ -258,6 +259,7 @@ type State struct {
 	StatusBar          grid.StatusBarConfig
 	Weather            grid.WeatherConfig
 	DisabledPlugins    []string
+	ReceivePrereleases bool
 	SurfaceMaterial    tinadecui.SurfaceMaterial
 	BodyFontSize       float32
 	ToastMessage       string
@@ -525,6 +527,7 @@ func (s *State) EnableDefaultPersistence() error {
 	} else {
 		s.DisabledPlugins = nil
 	}
+	s.ReceivePrereleases = snap.ReceivePrereleases
 	s.nextSlotSeq = s.computeNextSeq()
 	s.nextItemSeq = s.computeNextItemSeq()
 	return nil
@@ -562,7 +565,8 @@ func (s *State) SaveLayout() {
 		DockSize:         s.DockHeight(),
 		StatusBar:        &sb,
 		Weather:          &wc,
-		DisabledPlugins:  s.DisabledPlugins,
+		DisabledPlugins:    s.DisabledPlugins,
+		ReceivePrereleases: s.ReceivePrereleases,
 	})
 }
 

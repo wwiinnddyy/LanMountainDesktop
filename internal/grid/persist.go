@@ -89,7 +89,8 @@ type Snapshot struct {
 	DockSize         float32          `json:"dockSize,omitempty"`
 	StatusBar        *StatusBarConfig `json:"statusBar,omitempty"`
 	Weather          *WeatherConfig   `json:"weather,omitempty"`
-	DisabledPlugins  []string         `json:"disabledPlugins,omitempty"`
+	DisabledPlugins    []string         `json:"disabledPlugins,omitempty"`
+	ReceivePrereleases bool             `json:"receivePrereleases,omitempty"`
 }
 
 // DefaultLayoutPath returns the OS-appropriate config file path for 阑山桌面.

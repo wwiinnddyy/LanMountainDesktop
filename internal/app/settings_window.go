@@ -200,6 +200,7 @@ func (a *App) SettingsView() {
 							{SettingsSectionAppearance, "外观与质感", "主题 · 材质 · 图标", tinadecui.IconPalette},
 							{SettingsSectionPlugins, "插件", "导入 · JS · Wasm", tinadecui.IconPackage},
 							{SettingsSectionSlot, "桌面插槽", "位置 · 跨度 · 叠层", tinadecui.IconLayers},
+							{SettingsSectionUpdates, "关于与更新", "版本 · 自动更新", tinadecui.IconDownload},
 						}
 
 						// Keep nav tabs mounted so the active highlight pill and accent icon
@@ -362,6 +363,8 @@ func (a *App) renderSettingsMain(c *ui.Context, sec string) {
 								a.renderPluginsSettingsPage(c)
 							case SettingsSectionSlot:
 								a.renderSlotSettingsPage(c)
+							case SettingsSectionUpdates:
+								a.renderUpdatesSettingsPage(c)
 							case SettingsSectionAppearance:
 								a.renderAppearanceSettingsPage(c)
 							default:

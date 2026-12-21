@@ -12,6 +12,7 @@ import (
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
 	"github.com/LanMountain/LanMountainDesktop/internal/plugin"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -2848,5 +2849,65 @@ func TestPluginMarketTabUI(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("专注计数器 (JS)") || !tt.HasText("声波脉冲 (Wasm)") {
 		t.Fatal("expected Wasm filter to hide JS plugin and keep Wasm plugin")
+	}
+}
+
+func TestUpdatesSettingsPageUIAndPersistence(t *testing.T) {
+	a := New()
+	a.State.layoutPath = filepath.Join(t.TempDir(), "layout.json")
+	a.State.SettingsSection = SettingsSectionUpdates
+	a.syncAll()
+
+	tt := ui.NewTester(a.SettingsView, 1020, 720)
+	tt.Frame()
+	for _, must := range []string{"关于与更新", "更新通道与关于", "接收预发布版本（RC / Beta）", "查看全部发布版本", "GitHub 仓库"} {
+		if !tt.HasText(must) {
+			t.Fatalf("expected %q in 关于与更新 tab", must)
+		}
+	}
+
+	// Toggle prerelease channel & verify persistence.
+	a.State.ReceivePrereleases = true
+	a.State.SaveLayout()
+	snap, err := grid.LoadFrom(a.State.layoutPath)
+	if err != nil {
+		t.Fatalf("LoadFrom failed: %v", err)
+	}
+	if !snap.ReceivePrereleases {
+		t.Fatal("expected ReceivePrereleases persisted in layout.json")
+	}
+
+	// Available update renders release notes & 下载并安装 button.
+	a.updateAvail = &mygo.Update{
+		Version: "1.0.0",
+		Notes:   "正式版发布：全新光学比例引擎、JS/Wasm 插件市场与自动更新。",
+		Date:    time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC),
+	}
+	a.bumpSettings()
+	tt.Frame()
+	for _, must := range []string{"新版本 v1.0.0", "下载并安装", "正式版发布"} {
+		if !tt.HasText(must) {
+			t.Fatalf("expected %q when update is available", must)
+		}
+	}
+
+	// Installing shows progress; ready shows 立即重启.
+	a.updateInstalling = true
+	a.updateProgress = 0.62
+	a.updateDownloaded = 12 << 20
+	a.updateTotal = 20 << 20
+	a.bumpSettings()
+	tt.Frame()
+	if !tt.HasText("下载更新包") || !tt.HasText("62%") {
+		t.Fatal("expected download progress shown while installing")
+	}
+
+	a.updateInstalling = false
+	a.updateReady = true
+	a.updateProgress = 1
+	a.bumpSettings()
+	tt.Frame()
+	if !tt.HasText("立即重启") || !tt.HasText("更新完成") {
+		t.Fatal("expected 立即重启 and 更新完成 when update is ready")
 	}
 }
