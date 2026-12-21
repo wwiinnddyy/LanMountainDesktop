@@ -1,8 +1,12 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -2909,5 +2913,66 @@ func TestUpdatesSettingsPageUIAndPersistence(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("立即重启") || !tt.HasText("更新完成") {
 		t.Fatal("expected 立即重启 and 更新完成 when update is ready")
+	}
+}
+
+func TestS3UpdateSourceRoutingAndFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/updates/stable/update-windows-amd64.json":
+			_, _ = w.Write([]byte(`{"version":"1.0.0"}`))
+		case "/updates/rc/update-windows-amd64.json":
+			_, _ = w.Write([]byte(`{"version":"1.0.0-rc.1"}`))
+		case "/updates/stable/update-darwin-universal.json":
+			_, _ = w.Write([]byte(`{"version":"1.0.0-uni"}`))
+		case "/updates/rc/app-1.0.0-rc.1.tar.gz":
+			_, _ = w.Write([]byte("from-s3-rc"))
+		case "/fallback/only-github.tar.gz":
+			_, _ = w.Write([]byte("from-github"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	src := &s3UpdateSource{
+		baseURL:    srv.URL + "/updates",
+		httpClient: srv.Client(),
+		goos:       "windows",
+		goarch:     "amd64",
+	}
+
+	readAll := func(rc io.ReadCloser, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer rc.Close()
+		b, err := io.ReadAll(rc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	if got := readAll(src.Manifest(context.Background(), false)); got != `{"version":"1.0.0"}` {
+		t.Fatalf("stable manifest mismatch: %s", got)
+	}
+	if got := readAll(src.Manifest(context.Background(), true)); got != `{"version":"1.0.0-rc.1"}` {
+		t.Fatalf("rc manifest mismatch: %s", got)
+	}
+
+	src.goos, src.goarch = "darwin", "arm64"
+	if got := readAll(src.Manifest(context.Background(), false)); got != `{"version":"1.0.0-uni"}` {
+		t.Fatalf("darwin universal manifest mismatch: %s", got)
+	}
+
+	// Open hits S3 mirror first.
+	if got := readAll(src.Open(context.Background(), srv.URL+"/github/releases/download/v1.0.0-rc.1/app-1.0.0-rc.1.tar.gz")); got != "from-s3-rc" {
+		t.Fatalf("expected S3 rc mirror hit, got %q", got)
+	}
+	// Open falls back cleanly to original URL when S3 returns 404.
+	if got := readAll(src.Open(context.Background(), srv.URL+"/fallback/only-github.tar.gz")); got != "from-github" {
+		t.Fatalf("expected GitHub fallback hit, got %q", got)
 	}
 }

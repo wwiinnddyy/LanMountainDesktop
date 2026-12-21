@@ -348,7 +348,7 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 			)
 			ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(1), s.Margin(6, 0), s.Background(t.BorderDefault.Alpha(0.35))))
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10), s.Wrap(true))).Children(func() {
-				ui.Text("更新源：GitHub Releases · Ed25519 签名验证").Style(s.Of(
+				ui.Text("更新源：雨云 S3 (cn-nb2) 加速 · GitHub 自动回退 · Ed25519 验签").Style(s.Of(
 					s.FontSize(t.Type.Meta),
 					s.TextColor(t.TextMuted),
 				))

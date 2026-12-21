@@ -1,0 +1,152 @@
+name: Sync Release to S3
+
+on:
+  release:
+    types:
+      - published
+      - prereleased
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要同步到雨云 S3 的 Release 标签（例如 v1.0.0-rc.1 或 v1.0.0）"
+        required: true
+        type: string
+      channel:
+        description: "目标通道（auto 根据标签是否含 - 自动判断 stable / rc）"
+        required: false
+        type: choice
+        options:
+          - auto
+          - stable
+          - rc
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-s3-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  S3_ENDPOINT: https://cn-nb2.rains3.com
+  S3_BUCKET: lmdesktop-2
+  S3_REGION: cn-nb2
+  S3_PREFIX: updates
+
+jobs:
+  sync:
+    name: Mirror GitHub Release to Rainyun S3
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Resolve tag & channel
+        id: meta
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          EVENT_PRE: ${{ github.event.release.prerelease }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${INPUT_TAG}"
+            CH="${INPUT_CHANNEL:-auto}"
+          else
+            TAG="${EVENT_TAG}"
+            CH="auto"
+          fi
+
+          if [[ -z "${TAG}" ]]; then
+            echo "::error::Missing release tag"
+            exit 1
+          fi
+
+          if [[ "${CH}" == "auto" ]]; then
+            if [[ "${EVENT_PRE}" == "true" || "${TAG}" == *-* ]]; then
+              CH="rc"
+            else
+              CH="stable"
+            fi
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CH}" >> "$GITHUB_OUTPUT"
+          echo "Syncing ${TAG} -> s3://${S3_BUCKET}/${S3_PREFIX}/${CH}/"
+
+      - name: Download release assets from GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p assets
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir assets
+          ls -lh assets/
+
+      - name: Configure AWS CLI for Rainyun S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          if [[ -z "${AWS_ACCESS_KEY_ID}" || -z "${AWS_SECRET_ACCESS_KEY}" ]]; then
+            echo "::error::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY secrets are missing"
+            exit 1
+          fi
+          aws configure set default.region "${S3_REGION}"
+          aws configure set default.s3.addressing_style virtual
+
+      - name: Upload binaries & archives first
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ env.S3_REGION }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          DEST="s3://${S3_BUCKET}/${S3_PREFIX}/${CHANNEL}"
+          for f in assets/*; do
+            name="$(basename "$f")"
+            case "${name}" in
+              update-*.json|install.sh|install.ps1|SHA256SUMS.txt)
+                continue
+                ;;
+            esac
+            echo "Uploading ${name}..."
+            aws s3 cp "$f" "${DEST}/${name}" \
+              --endpoint-url "${S3_ENDPOINT}" \
+              --only-show-errors
+          done
+
+      - name: Upload manifests & scripts last (no-cache)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ env.S3_REGION }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          DEST="s3://${S3_BUCKET}/${S3_PREFIX}/${CHANNEL}"
+          for f in assets/update-*.json assets/install.sh assets/install.ps1 assets/SHA256SUMS.txt; do
+            if [[ -f "$f" ]]; then
+              name="$(basename "$f")"
+              echo "Publishing ${name} (no-cache)..."
+              aws s3 cp "$f" "${DEST}/${name}" \
+                --endpoint-url "${S3_ENDPOINT}" \
+                --cache-control "no-cache" \
+                --only-show-errors
+            fi
+          done
+
+      - name: Verify public read endpoint
+        env:
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          BASE="https://${S3_BUCKET}.${S3_REGION}.rains3.com/${S3_PREFIX}/${CHANNEL}"
+          for f in assets/update-*.json assets/SHA256SUMS.txt; do
+            if [[ -f "$f" ]]; then
+              name="$(basename "$f")"
+              code=$(curl -s -o /dev/null -w "%{http_code}" "${BASE}/${name}")
+              echo "GET ${BASE}/${name} -> HTTP ${code}"
+              if [[ "${code}" != "200" ]]; then
+                echo "::error::Public mirror check failed for ${name} (HTTP ${code})"
+                exit 1
+              fi
+            fi
+          done

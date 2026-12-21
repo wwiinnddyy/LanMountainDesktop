@@ -995,6 +995,7 @@ func (a *App) applyWindowAppearance() {
 func (a *App) Run() error {
 	a.State.SetCanvasSize(1320, 840-a.State.StatusBarHeight()-a.State.DockReserveHeight())
 	_ = a.State.EnableDefaultPersistence()
+	mygo.Updater.SetSource(newS3UpdateSource())
 	mygo.Updater.SetPrereleases(a.State.ReceivePrereleases)
 	// Immediately synchronize reactive slotIDs, slotsRev, theme, vibrancy, and logo
 	// BEFORE creating the window so frame 0 renders the user's real saved board

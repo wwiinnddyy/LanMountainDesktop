@@ -5,7 +5,8 @@
 | 工作流 | 文件 | 触发条件 | 作用 |
 | --- | --- | --- | --- |
 | **CI** | `.github/workflows/ci.yml` | push / PR 到 `mygo`、手动 | `go vet` + `go test` + 三平台打包验证 |
-| **Release** | `.github/workflows/release.yml` | 推送 `v*` 标签、或在 Actions 页面点 **Run workflow** | 完整校验、三平台构建、生成 Ed25519 签名更新清单并创建 **Draft Release** |
+| **Release** | `.github/workflows/release.yml` | 推送 `v*` 标签、或在 Actions 页面点 **Run workflow** | 完整校验、三平台构建、生成 Ed25519 签名更新清单并创建 **Draft Release**（不依赖 S3，绝不阻塞发版） |
+| **Sync S3** | `.github/workflows/sync-s3.yml` | Release 正式发布 / 预发布时自动触发，或手动指定标签补传 | 将 GitHub Release 产物同步到雨云 S3 (`lmdesktop-2`) 的 `updates/stable/` 或 `updates/rc/`，最后发布 `no-cache` 清单并自检 HTTP 200 |
 
 ## 2. 发起一次发布（两种方式）
 
