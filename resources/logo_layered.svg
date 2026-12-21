@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <!-- Layered frosted monochrome zinc (balanced for Light & Dark) -->
+    <linearGradient id="aBLBack" x1="36" y1="226" x2="256" y2="436" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a1a1aa" stop-opacity="0.50"/>
+      <stop offset="100%" stop-color="#52525b" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="aBLFront" x1="56" y1="242" x2="246" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#71717a"/>
+      <stop offset="55%" stop-color="#3f3f46"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+    <linearGradient id="aTRBack" x1="476" y1="286" x2="256" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a1a1aa" stop-opacity="0.50"/>
+      <stop offset="100%" stop-color="#52525b" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="aTRFront" x1="456" y1="270" x2="266" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#71717a"/>
+      <stop offset="55%" stop-color="#3f3f46"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+    <linearGradient id="aOrb" x1="292" y1="268" x2="430" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d4d4d8"/>
+      <stop offset="48%" stop-color="#52525b"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Bottom-left rear frosted glass layer (wider open ~118° angle) -->
+  <path d="M 30 248 L 62 356 C 72 390 100 412 140 412 L 236 412"
+        transform="translate(-10, 14)"
+        stroke="url(#aBLBack)" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Bottom-left foreground sculpted bracket -->
+  <path d="M 48 240 L 82 346 C 94 382 122 404 164 404 L 242 404"
+        stroke="url(#aBLFront)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Delicate top-edge specular sheen -->
+  <path d="M 54 248 L 86 344 C 96 374 120 390 158 390 L 228 390"
+        stroke="#ffffff" stroke-opacity="0.28" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- Top-right rear frosted glass layer (wider open ~118° symmetric twin) -->
+  <path d="M 482 264 L 450 156 C 440 122 412 100 372 100 L 276 100"
+        transform="translate(10, -14)"
+        stroke="url(#aTRBack)" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Top-right foreground sculpted bracket (clear breathing gap above orb) -->
+  <path d="M 464 232 L 430 144 C 418 112 390 92 348 92 L 270 92"
+        stroke="url(#aTRFront)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 458 224 L 426 146 C 416 120 392 106 354 106 L 284 106"
+        stroke="#ffffff" stroke-opacity="0.28" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- Clean sculpted touch orb (no outer ring) -->
+  <circle cx="362" cy="350" r="80" fill="url(#aOrb)"/>
+  <circle cx="362" cy="350" r="78" stroke="#ffffff" stroke-opacity="0.22" stroke-width="3"/>
+</svg>

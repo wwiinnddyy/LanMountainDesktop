@@ -1,0 +1,15 @@
+{
+  "name": "阑山桌面",
+  "identifier": "com.lanmountain.desktop",
+  "version": "2.0.0-alpha.1",
+  "icon": "resources/icon.png",
+  "out": "build",
+  "main": ".",
+  "windows": {
+    "icon": "resources/icon.ico"
+  },
+  "linux": {
+    "webview": false,
+    "categories": ["Utility"]
+  }
+}

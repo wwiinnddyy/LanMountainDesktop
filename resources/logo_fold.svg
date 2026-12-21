@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <!-- Front face (lit folded ribbon) -->
+    <linearGradient id="fFrontBL" x1="36" y1="220" x2="170" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e4e4e7"/>
+      <stop offset="48%" stop-color="#a1a1aa"/>
+      <stop offset="100%" stop-color="#52525b"/>
+    </linearGradient>
+    <linearGradient id="fFrontTR" x1="476" y1="246" x2="342" y2="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e4e4e7"/>
+      <stop offset="48%" stop-color="#a1a1aa"/>
+      <stop offset="100%" stop-color="#52525b"/>
+    </linearGradient>
+    <!-- Under face (tucked ribbon plane behind the diagonal crease) -->
+    <linearGradient id="fBackBL" x1="112" y1="368" x2="256" y2="424" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18181b"/>
+      <stop offset="32%" stop-color="#27272a"/>
+      <stop offset="100%" stop-color="#52525b"/>
+    </linearGradient>
+    <linearGradient id="fBackTR" x1="400" y1="144" x2="256" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18181b"/>
+      <stop offset="32%" stop-color="#27272a"/>
+      <stop offset="100%" stop-color="#52525b"/>
+    </linearGradient>
+    <!-- Crisp cast shadow strictly next to the shared crease seam -->
+    <linearGradient id="fShadowBL" x1="108" y1="398" x2="188" y2="398" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#09090b" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#09090b" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fShadowTR" x1="404" y1="114" x2="324" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#09090b" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#09090b" stop-opacity="0"/>
+    </linearGradient>
+    <!-- Touch orb -->
+    <linearGradient id="fOrb" x1="300" y1="274" x2="424" y2="424" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e4e4e7"/>
+      <stop offset="50%" stop-color="#71717a"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+    <linearGradient id="fRing" x1="276" y1="262" x2="444" y2="434" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d4d4d8"/>
+      <stop offset="100%" stop-color="#3f3f46"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle 1:1 desktop grid squares -->
+  <rect x="148" y="84" width="38" height="38" rx="10" fill="#71717a" fill-opacity="0.24"/>
+  <rect x="198" y="84" width="38" height="38" rx="10" fill="#71717a" fill-opacity="0.14"/>
+  <rect x="148" y="134" width="38" height="38" rx="10" fill="#71717a" fill-opacity="0.14"/>
+
+  <!-- BOTTOM-LEFT TRUE FOLDED RIBBON (shared crease from (140,362) to (102,424)) -->
+  <!-- Under/back horizontal arm emerging directly from under the diagonal crease -->
+  <polygon points="102,424 240,424 252,362 140,362" fill="url(#fBackBL)"/>
+  <!-- Cast fold shadow laid over the back arm right along the crease edge -->
+  <polygon points="102,424 188,424 198,362 140,362" fill="url(#fShadowBL)"/>
+  <!-- Front folded slanted arm folding over the exact same crease seam -->
+  <polygon points="36,246 86,232 140,362 102,424" fill="url(#fFrontBL)"/>
+  <!-- Crisp luminous crease highlight line along the fold spine -->
+  <line x1="140" y1="362" x2="102" y2="424" stroke="#ffffff" stroke-opacity="0.58" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- TOP-RIGHT TRUE FOLDED RIBBON (180° symmetric shared crease from (372,150) to (410,88)) -->
+  <polygon points="410,88 272,88 260,150 372,150" fill="url(#fBackTR)"/>
+  <polygon points="410,88 324,88 314,150 372,150" fill="url(#fShadowTR)"/>
+  <polygon points="476,222 426,236 372,150 410,88" fill="url(#fFrontTR)"/>
+  <line x1="372" y1="150" x2="410" y2="88" stroke="#ffffff" stroke-opacity="0.58" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Concentric tactile touch dial -->
+  <circle cx="360" cy="350" r="88" stroke="url(#fRing)" stroke-width="11"/>
+  <circle cx="360" cy="350" r="62" fill="url(#fOrb)"/>
+</svg>
