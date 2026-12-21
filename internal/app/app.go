@@ -48,6 +48,13 @@ type App struct {
 	updateTotal          int64
 	updateAvail          *mygo.Update
 	updateCheckedAt      time.Time
+	feedbackKind         FeedbackKind
+	feedbackTitleSig     *ui.Signal[string]
+	feedbackBodySig      *ui.Signal[string]
+	feedbackIncludeDiag  bool
+	feedbackShowDiag     bool
+	feedbackNotice       string
+	feedbackNoticeWarn   bool
 	win               *mygo.Window
 	settingsWin       *mygo.Window
 	widgetSettingsWin *mygo.Window
@@ -208,6 +215,9 @@ func (a *App) ensureSignals() {
 	a.themeKeySig = ui.NewSignal(a.themeKey())
 	a.settingsSecSig = ui.NewSignal(a.State.SettingsSection)
 	a.settingsRevSig = ui.NewSignal(0)
+	a.feedbackIncludeDiag = true
+	a.feedbackTitleSig = ui.NewSignal("")
+	a.feedbackBodySig = ui.NewSignal("")
 	a.widgetLibCatSig = ui.NewSignal(WidgetCatAll)
 	a.widgetLibRevSig = ui.NewSignal(0)
 	a.widgetVariantIdx = map[string]int{}

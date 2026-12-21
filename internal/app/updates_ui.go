@@ -373,5 +373,8 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 				})
 			})
 		})
+
+		// 4. In-app Feedback Center (prefills GitHub Issue template + optional diagnostics).
+		a.renderFeedbackCard(c)
 	})
 }

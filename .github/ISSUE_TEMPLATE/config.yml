@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 发布版本与更新日志 (Releases)
+    url: https://github.com/wwiinnddyy/LanMountainDesktop/releases
+    about: 查看最新版本、安装包与变更记录。
+  - name: 插件市场仓库 (LanAirApp)
+    url: https://github.com/wwiinnddyy/LanAirApp
+    about: 浏览或提交 JS / Wasm 插件包。

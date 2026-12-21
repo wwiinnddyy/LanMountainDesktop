@@ -1,0 +1,23 @@
+name: Bug 反馈 / Bug Report
+description: 报告阑山桌面中的崩溃、界面异常或跨平台问题
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 / What happened?
+      description: 请简要描述你遇到的问题以及复现步骤。
+      placeholder: 例如：在 macOS 上切换看板模式为「置底」后，窗口仍覆盖在其他应用上方。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为 / Expected behavior
+      placeholder: 描述你期望发生的正常行为。
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 环境诊断信息 / Environment & Diagnostics
+      description: 从应用内「关于与更新 → 反馈中心」自动生成（可手动补充系统版本）。
+      render: markdown

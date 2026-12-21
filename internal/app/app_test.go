@@ -3122,3 +3122,102 @@ func TestDarwinBoardLayerSpec(t *testing.T) {
 		t.Fatalf("expected behavior unchanged on normal, got %#x", beh)
 	}
 }
+
+func TestFeedbackURLBuilderAndTruncation(t *testing.T) {
+	diag := "- Version: `v1.0.0-rc.1`\n- OS / Arch: `darwin/arm64`"
+	u, body, truncated := buildFeedbackIssueURL(FeedbackBug, "macOS board layer", "Steps to repro", true, diag)
+	if truncated {
+		t.Fatal("expected short feedback URL not to truncate")
+	}
+	if !strings.HasPrefix(u, issuesNewURL+"?") {
+		t.Fatalf("unexpected issue URL prefix: %s", u)
+	}
+	if !strings.Contains(u, "labels=bug") || !strings.Contains(u, "macOS+board+layer") || !strings.Contains(u, "darwin") {
+		t.Fatalf("expected encoded labels, title, and diagnostics in URL: %s", u)
+	}
+	if !strings.Contains(body, "### Environment") || !strings.Contains(body, "darwin/arm64") {
+		t.Fatalf("expected diagnostics section in body: %s", body)
+	}
+
+	// Without diagnostics.
+	u2, body2, _ := buildFeedbackIssueURL(FeedbackFeature, "[Feature] Custom clock", "Need 12h mode", false, diag)
+	if strings.Contains(body2, "darwin/arm64") || strings.Contains(u2, "darwin") {
+		t.Fatal("expected diagnostics omitted when includeDiag=false")
+	}
+	if !strings.Contains(u2, "labels=enhancement") || strings.Contains(u2, "%5BFeature%5D+%5BFeature%5D") {
+		t.Fatalf("expected single [Feature] prefix and enhancement label: %s", u2)
+	}
+
+	// Overlong body triggers safe truncation and returns full body for clipboard.
+	longDesc := strings.Repeat("详细复现日志 ", 700)
+	u3, full3, trunc3 := buildFeedbackIssueURL(FeedbackPlugin, "crash", longDesc, true, diag)
+	if !trunc3 {
+		t.Fatal("expected overlong feedback URL to set truncated=true")
+	}
+	if len(u3) > maxIssueURLLength {
+		t.Fatalf("expected truncated URL <= %d bytes, got %d", maxIssueURLLength, len(u3))
+	}
+	if !strings.Contains(full3, strings.TrimSpace(longDesc)) {
+		t.Fatal("expected fullBody returned intact for clipboard fallback")
+	}
+}
+
+func TestFeedbackCenterUIAndActions(t *testing.T) {
+	defer i18n.SetActive(i18n.LangZhHans)
+
+	a := New()
+	a.State.SettingsSection = SettingsSectionUpdates
+	a.ensureFeedbackSignals()
+	a.feedbackTitleSig.Set("看板置底问题")
+	a.feedbackBodySig.Set("点击置底后仍盖在浏览器上面")
+	a.syncAll()
+
+	tt := ui.NewTester(a.SettingsView, 1020, 1200)
+	tt.Frame()
+	for _, must := range []string{"反馈中心", "Bug 反馈", "功能建议", "插件问题", "附带环境诊断信息", "复制诊断信息", "前往 GitHub 提交"} {
+		if !tt.HasText(must) {
+			t.Fatalf("expected %q in Feedback Center card", must)
+		}
+	}
+
+	// Copy diagnostics button writes safe Markdown diagnostics to clipboard.
+	if err := tt.Click("复制诊断信息"); err != nil {
+		t.Fatalf("click 复制诊断信息 failed: %v", err)
+	}
+	tt.Frame()
+	if !strings.Contains(tt.Clipboard(), "- Version:") || !strings.Contains(tt.Clipboard(), "- OS / Arch:") {
+		t.Fatalf("expected diagnostics copied to clipboard, got: %q", tt.Clipboard())
+	}
+
+	// Preview toggle reveals the diagnostic block.
+	if err := tt.Click("预览诊断信息"); err != nil {
+		t.Fatalf("click 预览诊断信息 failed: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("收起预览") {
+		t.Fatal("expected preview button toggled to 收起预览")
+	}
+
+	// Submit button opens prefilled GitHub Issue URL.
+	if err := tt.Click("前往 GitHub 提交"); err != nil {
+		t.Fatalf("click 前往 GitHub 提交 failed: %v", err)
+	}
+	tt.Frame()
+	urls := tt.OpenedURLs()
+	if len(urls) == 0 || !strings.HasPrefix(urls[len(urls)-1], issuesNewURL+"?") {
+		t.Fatalf("expected prefilled GitHub Issue URL opened, got: %v", urls)
+	}
+	if !strings.Contains(urls[len(urls)-1], "labels=bug") {
+		t.Fatalf("expected bug label in opened URL: %s", urls[len(urls)-1])
+	}
+
+	// Live English switch translates Feedback Center cleanly.
+	a.applyLanguage(i18n.LangEn)
+	a.syncAll()
+	tt.Frame()
+	for _, must := range []string{"Feedback Center", "Bug Report", "Feature Request", "Submit on GitHub", "Copy Diagnostics"} {
+		if !tt.HasText(must) {
+			t.Fatalf("expected English feedback string %q", must)
+		}
+	}
+}

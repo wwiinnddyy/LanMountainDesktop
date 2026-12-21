@@ -151,6 +151,26 @@ var zhHansMessages = map[string]string{
 	"updates.status.upToDate":  "已是最新版本（%s 检查）",
 	"updates.status.available": "发现新版本 v%s，支持增量补丁更新",
 
+	// Feedback center
+	"feedback.title":            "反馈中心",
+	"feedback.sub":              "自动预填 GitHub Issue 模板与环境信息，点击后在浏览器一键提交",
+	"feedback.kind.bug":         "Bug 反馈",
+	"feedback.kind.feature":     "功能建议",
+	"feedback.kind.plugin":      "插件问题",
+	"feedback.title.ph.bug":     "一句话描述问题，如：macOS 上看板置底失效",
+	"feedback.title.ph.feature": "一句话描述建议，如：支持更多时钟样式",
+	"feedback.title.ph.plugin":  "插件名与问题，如：hello-js 无法加载",
+	"feedback.body.ph":          "描述复现步骤、预期行为或具体想法…",
+	"feedback.diag.title":       "附带环境诊断信息",
+	"feedback.diag.desc":        "包含版本、系统、模式与插件列表（不含便签内容、路径与密钥）",
+	"feedback.diag.preview":     "预览诊断信息",
+	"feedback.diag.hide":        "收起预览",
+	"feedback.copyDiag":         "复制诊断信息",
+	"feedback.submit":           "前往 GitHub 提交",
+	"feedback.notice.opened":    "已打开 GitHub Issue 提交页并预填内容，核对后点击 Submit 即可。",
+	"feedback.notice.truncated": "正文较长，已自动复制完整内容到剪贴板并打开 GitHub，请粘贴后提交。",
+	"feedback.notice.copied":    "已复制环境诊断信息到剪贴板。",
+
 	// Dock & shell
 	"dock.edit":         "编辑",
 	"dock.done":         "完成",

@@ -1,0 +1,20 @@
+name: 插件问题 / Plugin Issue
+description: 报告 JS / Wasm 插件加载、渲染或插件市场相关问题
+labels: ["plugin"]
+body:
+  - type: input
+    id: plugin_id
+    attributes:
+      label: 插件名称或 ID / Plugin name or ID
+      placeholder: 例如：com.lanmountain.example.hello-js
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 / What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 环境与插件列表 / Environment & Loaded Plugins
+      render: markdown
