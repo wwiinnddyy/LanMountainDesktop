@@ -914,18 +914,7 @@ func (a *App) applyBoardLayer() {
 	if !a.BoardOpen() {
 		return
 	}
-	hwnd := a.win.NativeHandle()
-	switch a.State.BoardLayer {
-	case BoardLayerTop:
-		setNativeWindowBottom(hwnd, false)
-		a.win.SetAlwaysOnTop(true)
-	case BoardLayerBottom:
-		a.win.SetAlwaysOnTop(false)
-		setNativeWindowBottom(hwnd, true)
-	default:
-		a.win.SetAlwaysOnTop(false)
-		setNativeWindowBottom(hwnd, false)
-	}
+	applyNativeBoardLayer(a.win, a.State.BoardLayer)
 	if a.boardLayerSig != nil {
 		a.boardLayerSig.Set(a.State.BoardLayer)
 	}

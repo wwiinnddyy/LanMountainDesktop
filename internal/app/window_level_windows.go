@@ -2,7 +2,11 @@
 
 package app
 
-import "syscall"
+import (
+	"syscall"
+
+	"github.com/egoist/mygo"
+)
 
 var (
 	user32SetWindowPos   = syscall.NewLazyDLL("user32.dll").NewProc("SetWindowPos")
@@ -41,6 +45,24 @@ const (
 	boardResizeBottomLeft
 	boardResizeBottomRight
 )
+
+func applyNativeBoardLayer(w *mygo.Window, layer BoardLayer) {
+	if w == nil {
+		return
+	}
+	hwnd := w.NativeHandle()
+	switch layer {
+	case BoardLayerTop:
+		setNativeWindowBottom(hwnd, false)
+		w.SetAlwaysOnTop(true)
+	case BoardLayerBottom:
+		w.SetAlwaysOnTop(false)
+		setNativeWindowBottom(hwnd, true)
+	default:
+		w.SetAlwaysOnTop(false)
+		setNativeWindowBottom(hwnd, false)
+	}
+}
 
 // setNativeWindowBottom places hwnd directly behind normal application windows
 // (HWND_BOTTOM) when bottom is true, or restores standard Z-order (HWND_NOTOPMOST).

@@ -3081,3 +3081,44 @@ func TestI18nLiveSwitchAndPersistence(t *testing.T) {
 		t.Fatal("expected Traditional Chinese UI strings after switching to zh-Hant")
 	}
 }
+
+func TestDarwinBoardLayerSpec(t *testing.T) {
+	const fullScreenPrimary uint64 = 1 << 7
+
+	// Normal -> Bottom lowers level below NSNormalWindowLevel, sets Stationary, orders back,
+	// and preserves existing FullScreenPrimary collectionBehavior.
+	spec, beh := computeDarwinBoardLayer(BoardLayerBottom, nsWindowLevelNormal, fullScreenPrimary)
+	if spec.level != nsWindowLevelBelowNormal || !spec.orderBack || !spec.setStationary || spec.hidesOnDeactivate {
+		t.Fatalf("unexpected bottom transition: %+v", spec)
+	}
+	if beh != (fullScreenPrimary | nsCollectionBehaviorStationary) {
+		t.Fatalf("unexpected bottom behavior: %#x", beh)
+	}
+
+	// Bottom -> Top raises to NSFloatingWindowLevel, clears Stationary, orders front regardless.
+	spec, beh = computeDarwinBoardLayer(BoardLayerTop, nsWindowLevelBelowNormal, beh)
+	if spec.level != nsWindowLevelFloating || !spec.orderFrontRegardless || spec.orderBack || spec.setStationary || spec.hidesOnDeactivate {
+		t.Fatalf("unexpected top transition: %+v", spec)
+	}
+	if beh != fullScreenPrimary {
+		t.Fatalf("expected Stationary cleared on top, got %#x", beh)
+	}
+
+	// Staying Top does NOT repeatedly steal ordering from Settings when re-applied.
+	spec, beh = computeDarwinBoardLayer(BoardLayerTop, nsWindowLevelFloating, beh)
+	if spec.orderFrontRegardless {
+		t.Fatal("expected no repeated orderFrontRegardless when already at floating level")
+	}
+	if beh != fullScreenPrimary {
+		t.Fatalf("expected behavior unchanged, got %#x", beh)
+	}
+
+	// Top -> Normal restores NSNormalWindowLevel cleanly.
+	spec, beh = computeDarwinBoardLayer(BoardLayerNormal, nsWindowLevelFloating, beh)
+	if spec.level != nsWindowLevelNormal || spec.orderBack || spec.orderFrontRegardless || spec.setStationary {
+		t.Fatalf("unexpected normal transition: %+v", spec)
+	}
+	if beh != fullScreenPrimary {
+		t.Fatalf("expected behavior unchanged on normal, got %#x", beh)
+	}
+}
