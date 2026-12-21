@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strconv"
@@ -833,6 +834,74 @@ func (a *App) pickPluginPackage(c *ui.Context) {
 	}()
 }
 
+func (a *App) ensurePluginMarketQuerySig() *ui.Signal[string] {
+	if a.pluginMarketQuerySig == nil {
+		a.pluginMarketQuerySig = ui.NewSignal("")
+	}
+	return a.pluginMarketQuerySig
+}
+
+func (a *App) refreshPluginMarket() {
+	if a.pluginMarketLoading {
+		return
+	}
+	a.pluginMarketLoading = true
+	a.pluginMarketErr = ""
+	a.bumpSettings()
+
+	go func() {
+		idx, err := plugin.FetchMarketIndex(context.Background(), plugin.DefaultMarketIndexURL)
+		mygo.RunOnMain(func() {
+			defer func() { _ = recover() }()
+			a.pluginMarketLoading = false
+			if err != nil {
+				a.pluginMarketErr = fmt.Sprintf("读取插件市场失败：%v", err)
+			} else {
+				a.pluginMarketIndex = idx
+				a.pluginMarketErr = ""
+			}
+			a.bumpSettings()
+		})
+	}()
+}
+
+func (a *App) installFromMarket(entry plugin.MarketEntry) {
+	if a.Plugins == nil || a.pluginInstallingID != "" {
+		return
+	}
+	a.pluginInstallingID = entry.ID
+	a.pluginActionErr = ""
+	a.pluginActionInfo = ""
+	a.bumpSettings()
+
+	go func() {
+		m, err := plugin.DownloadAndInstallMarketPlugin(context.Background(), a.Plugins, entry)
+		mygo.RunOnMain(func() {
+			defer func() { _ = recover() }()
+			a.pluginInstallingID = ""
+			if err != nil {
+				a.pluginActionErr = fmt.Sprintf("安装「%s」失败：%v", entry.Name, err)
+				a.pluginActionInfo = ""
+			} else {
+				a.pluginActionErr = ""
+				a.pluginActionInfo = fmt.Sprintf("已从市场安装「%s」v%s（已通过 SHA-256 校验），重启后生效", m.Name, m.Version)
+			}
+			a.bumpSettings()
+		})
+	}()
+}
+
+func formatMarketSize(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
 // renderPluginsSettingsPage renders the dedicated 插件 management tab inside Settings.
 func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 	t := tinadecui.CurrentTokens(c)
@@ -846,6 +915,42 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 			dir = a.Plugins.Dir()
 			pending = a.Plugins.PendingRestart()
 		}
+
+		// Top segmented switcher: 已安装 vs 插件市场.
+		tabIdx := 0
+		if a.pluginSubTab == "market" {
+			tabIdx = 1
+		}
+		ui.Row().
+			Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12))).
+			Children(func() {
+				tinadecui.SegmentedTabsControlled(c, tabIdx, []string{"已安装", "插件市场"}, func(next int) {
+					if next == 1 {
+						a.pluginSubTab = "market"
+						if a.pluginMarketIndex == nil && !a.pluginMarketLoading {
+							a.refreshPluginMarket()
+						}
+					} else {
+						a.pluginSubTab = "installed"
+					}
+					a.bumpSettings()
+				})
+				if a.pluginSubTab == "market" {
+					lbl := "刷新市场"
+					if a.pluginMarketLoading {
+						lbl = "刷新中…"
+					}
+					tinadecui.ButtonWith(c, lbl, tinadecui.ButtonOptions{
+						Variant:  tinadecui.ButtonSecondary,
+						Size:     tinadecui.SizeSM,
+						Icon:     tinadecui.IconRefresh,
+						Disabled: a.pluginMarketLoading,
+						OnClick: func() {
+							a.refreshPluginMarket()
+						},
+					})
+				}
+			})
 
 		// Top pending-restart callout only when an install/toggle/uninstall occurred.
 		if pending {
@@ -903,6 +1008,11 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 				ui.Icon(tinadecui.IconCheck).Style(s.Of(s.Size(15), s.TextColor(t.Success), s.NoShrink(true)))
 				ui.Text(a.pluginActionInfo).Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextPrimary), s.Grow(1)))
 			})
+		}
+
+		if a.pluginSubTab == "market" {
+			a.renderPluginMarketSubView(c, t, list)
+			return
 		}
 
 		// Unified import & directory management card.
@@ -1106,6 +1216,191 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 							ui.Text(p.LoadErr).Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextSecondary)))
 						})
 				}
+			})
+		}
+	})
+}
+
+func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, installed []*plugin.LoadedPlugin) {
+	installedVer := map[string]string{}
+	for _, lp := range installed {
+		if lp.Manifest.ID != "" {
+			installedVer[lp.Manifest.ID] = lp.Manifest.Version
+		}
+	}
+
+	qSig := a.ensurePluginMarketQuerySig()
+	filter := a.pluginMarketFilter
+	if filter == "" {
+		filter = "all"
+	}
+
+	// Search & runtime filter bar card.
+	renderIconSection(c, tinadecui.IconStore, "官方插件市场", "源：LanAirApp (mygo 分支) · 安装前自动校验 SHA-256", nil, func() {
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+			ui.Box().Style(s.Of(s.Grow(1), s.MinWidth(0))).Children(func() {
+				ui.TextInput(qSig).
+					Placeholder("搜索插件名称、作者或标签…").
+					Style(s.Of(s.Width(s.Fill)))
+			})
+			ui.Row().Style(s.Of(s.Gap(6), s.NoShrink(true))).Children(func() {
+				for _, opt := range []struct{ id, label string }{
+					{"all", "全部"},
+					{plugin.RuntimeJS, "JS"},
+					{plugin.RuntimeWasm, "Wasm"},
+				} {
+					o := opt
+					tinadecui.TagPill(c, o.label, filter == o.id, func() {
+						a.pluginMarketFilter = o.id
+						a.bumpSettings()
+					})
+				}
+			})
+		})
+	})
+
+	if a.pluginMarketErr != "" {
+		ui.Row().
+			Style(s.Of(
+				s.Width(s.Fill),
+				s.Padding(10, 14),
+				s.Gap(8),
+				s.Align(s.Center),
+				s.Radius(tinadecui.RadiusCard),
+				s.Background(t.Danger.Alpha(0.10)),
+				s.BorderWidth(1),
+				s.BorderColor(t.Danger.Alpha(0.30)),
+			)).
+			Children(func() {
+				ui.Icon(tinadecui.IconAlert).Style(s.Of(s.Size(15), s.TextColor(t.Danger), s.NoShrink(true)))
+				ui.Text(a.pluginMarketErr).Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextPrimary), s.Grow(1)))
+			})
+	}
+
+	if a.pluginMarketLoading && a.pluginMarketIndex == nil {
+		tinadecui.EmptyState(c, tinadecui.EmptyStateProps{
+			Icon:        tinadecui.IconStore,
+			Title:       "正在读取官方插件市场…",
+			Description: "正在同步 LanAirApp (mygo 分支) 的最新 JS / Wasm 插件索引。",
+		})
+		return
+	}
+
+	if a.pluginMarketIndex == nil || len(a.pluginMarketIndex.Plugins) == 0 {
+		tinadecui.EmptyState(c, tinadecui.EmptyStateProps{
+			Icon:        tinadecui.IconStore,
+			Title:       "暂无市场插件数据",
+			Description: "请点击右上角「刷新市场」获取最新官方 JS / Wasm 插件清单。",
+			ActionLabel: "刷新市场",
+			OnAction: func() {
+				a.refreshPluginMarket()
+			},
+		})
+		return
+	}
+
+	ui.DynamicOn(qSig.Get, func(query string) {
+		q := strings.ToLower(strings.TrimSpace(query))
+		matched := 0
+		for _, item := range a.pluginMarketIndex.Plugins {
+			entry := item
+			if filter != "all" && strings.ToLower(entry.Runtime) != filter {
+				continue
+			}
+			if q != "" {
+				hay := strings.ToLower(entry.Name + " " + entry.Description + " " + entry.Author + " " + entry.ID + " " + strings.Join(entry.Tags, " "))
+				if !strings.Contains(hay, q) {
+					continue
+				}
+			}
+			matched++
+			rtTone := tinadecui.ToneInfo
+			if entry.Runtime == plugin.RuntimeWasm {
+				rtTone = tinadecui.ToneSuccess
+			}
+			instVer, hasInstalled := installedVer[entry.ID]
+			isInstalling := a.pluginInstallingID == entry.ID
+
+			card := ui.Column().
+				Style(s.Of(
+					s.Width(s.Fill),
+					s.Padding(tinadecui.Space(4)),
+					s.Gap(tinadecui.Space(2)+2),
+					s.Radius(tinadecui.RadiusCard),
+					s.Background(t.Panel.Alpha(0.92)),
+					s.BorderWidth(1),
+					s.BorderColor(t.BorderCard),
+				))
+			tinadecui.ApplySurfaceMaterial(card, t, tinadecui.SurfaceCard)
+			card.Children(func() {
+				ui.Row().
+					Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12))).
+					Children(func() {
+						ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(3))).Children(func() {
+							ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(8), s.Wrap(true))).Children(func() {
+								ui.Text(entry.Name).Style(s.Of(
+									s.FontSize(t.Type.Compact+0.5),
+									s.FontWeight(s.Semibold),
+									s.TextColor(t.TextPrimary),
+								))
+								ui.Text("v"+entry.Version).Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextMuted)))
+								tinadecui.Badge(c, strings.ToUpper(entry.Runtime), rtTone)
+								ui.Text(formatMarketSize(entry.SizeBytes)).Style(s.Of(s.FontSize(11), s.TextColor(t.TextMuted)))
+							})
+							desc := entry.Description
+							if entry.Author != "" && desc != "" {
+								desc = entry.Author + " · " + desc
+							} else if entry.Author != "" {
+								desc = "作者：" + entry.Author
+							}
+							if desc != "" {
+								ui.Text(desc).Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextSecondary)))
+							}
+						})
+
+						ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(8), s.NoShrink(true))).Children(func() {
+							if isInstalling {
+								tinadecui.ButtonWith(c, "安装中…", tinadecui.ButtonOptions{
+									Variant:  tinadecui.ButtonSecondary,
+									Size:     tinadecui.SizeSM,
+									Disabled: true,
+								})
+							} else if hasInstalled && instVer == entry.Version {
+								tinadecui.Badge(c, "已安装", tinadecui.ToneSuccess)
+							} else {
+								lbl := "安装"
+								if hasInstalled {
+									lbl = "更新至 v" + entry.Version
+								}
+								tinadecui.ButtonWith(c, lbl, tinadecui.ButtonOptions{
+									Variant: tinadecui.ButtonPrimary,
+									Size:    tinadecui.SizeSM,
+									Icon:    tinadecui.IconDownload,
+									OnClick: func() {
+										a.installFromMarket(entry)
+									},
+								})
+							}
+						})
+					})
+
+				if len(entry.Widgets) > 0 || len(entry.Permissions) > 0 {
+					ui.Row().Style(s.Of(s.Width(s.Fill), s.Wrap(true), s.Gap(6))).Children(func() {
+						for _, wd := range entry.Widgets {
+							tinadecui.Badge(c, "组件 · "+wd.Name, tinadecui.ToneNeutral)
+						}
+						for _, perm := range entry.Permissions {
+							tinadecui.Badge(c, "权限 · "+perm, tinadecui.ToneNeutral)
+						}
+					})
+				}
+			})
+		}
+		if matched == 0 {
+			tinadecui.EmptyState(c, tinadecui.EmptyStateProps{
+				Icon:        tinadecui.IconSearch,
+				Title:       "没有匹配的插件",
+				Description: "尝试清空搜索关键词，或切换到「全部」运行时。",
 			})
 		}
 	})

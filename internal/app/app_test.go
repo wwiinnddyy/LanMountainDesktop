@@ -2801,3 +2801,52 @@ func TestWidgetMetricsGoldenBalance(t *testing.T) {
 		}
 	}
 }
+
+func TestPluginMarketTabUI(t *testing.T) {
+	a := New()
+	a.State.SettingsSection = SettingsSectionPlugins
+	a.pluginSubTab = "market"
+	a.pluginMarketIndex = &plugin.MarketIndex{
+		SchemaVersion: "1.0.0",
+		SourceID:      "official.lanmountain.mygo",
+		SourceName:    "阑山桌面官方插件市场 (MyGo)",
+		GeneratedAt:   "2026-12-22T03:00:00Z",
+		Plugins: []plugin.MarketEntry{
+			{
+				ID:          "com.lanmountain.example.hello-js",
+				Name:        "专注计数器 (JS)",
+				Author:      "阑山桌面",
+				Description: "JS 沙盒示例",
+				Version:     "1.0.0",
+				Runtime:     plugin.RuntimeJS,
+				SizeBytes:   1699,
+				Widgets:     []plugin.MarketWidget{{ID: "focus_counter", Name: "专注计数"}},
+			},
+			{
+				ID:          "com.lanmountain.example.pulse-wasm",
+				Name:        "声波脉冲 (Wasm)",
+				Author:      "阑山桌面",
+				Description: "Wasm 沙盒示例",
+				Version:     "1.0.0",
+				Runtime:     plugin.RuntimeWasm,
+				SizeBytes:   1255979,
+				Widgets:     []plugin.MarketWidget{{ID: "pulse_meter", Name: "声波脉冲"}},
+			},
+		},
+	}
+	a.syncAll()
+	tt := ui.NewTester(a.SettingsView, 1020, 720)
+	tt.Frame()
+	for _, must := range []string{"官方插件市场", "专注计数器 (JS)", "声波脉冲 (Wasm)", "安装"} {
+		if !tt.HasText(must) {
+			t.Fatalf("expected %q in 插件市场 tab", must)
+		}
+	}
+	// Filter to Wasm only.
+	a.pluginMarketFilter = plugin.RuntimeWasm
+	a.bumpSettings()
+	tt.Frame()
+	if tt.HasText("专注计数器 (JS)") || !tt.HasText("声波脉冲 (Wasm)") {
+		t.Fatal("expected Wasm filter to hide JS plugin and keep Wasm plugin")
+	}
+}

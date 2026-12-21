@@ -24,10 +24,17 @@ const appTitle = "阑山桌面"
 type App struct {
 	State             *State
 	Widgets           *WidgetRegistry
-	Plugins           *plugin.Manager
-	pluginActionErr   string
-	pluginActionInfo  string
-	pluginTextSigs    map[string]*ui.Signal[string]
+	Plugins              *plugin.Manager
+	pluginActionErr      string
+	pluginActionInfo     string
+	pluginTextSigs       map[string]*ui.Signal[string]
+	pluginSubTab         string // ""/"installed" or "market"
+	pluginMarketFilter   string // ""/"all", "js", "wasm"
+	pluginMarketQuerySig *ui.Signal[string]
+	pluginMarketIndex    *plugin.MarketIndex
+	pluginMarketLoading  bool
+	pluginMarketErr      string
+	pluginInstallingID   string
 	win               *mygo.Window
 	settingsWin       *mygo.Window
 	widgetSettingsWin *mygo.Window
