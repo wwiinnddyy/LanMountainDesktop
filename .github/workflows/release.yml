@@ -1,0 +1,257 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（不含前缀 v，例如 1.0.0-rc.1 或 1.0.0）"
+        required: true
+        type: string
+      draft:
+        description: "先创建为草稿（Draft Release，人工检查后再点发布）"
+        required: false
+        type: boolean
+        default: true
+      prerelease:
+        description: "标记为预发布版本（版本号含 - 时会自动开启）"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CGO_ENABLED: "0"
+
+jobs:
+  prepare:
+    name: Prepare Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      draft: ${{ steps.meta.outputs.draft }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate version & resolve metadata
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            VER="${INPUT_VERSION#v}"
+            DRAFT="${INPUT_DRAFT:-true}"
+            PRE="${INPUT_PRERELEASE:-false}"
+          else
+            VER="${GITHUB_REF_NAME#v}"
+            # Tag pushes also start as Draft so maintainers verify notes & checksums before publishing.
+            DRAFT="true"
+            PRE="false"
+          fi
+
+          if [[ ! "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid semver version: ${VER}"
+            exit 1
+          fi
+
+          if [[ "${VER}" == *-* ]]; then
+            PRE="true"
+          fi
+
+          TAG="v${VER}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "draft=${DRAFT}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRE}" >> "$GITHUB_OUTPUT"
+
+          echo "Resolved release: tag=${TAG} version=${VER} draft=${DRAFT} prerelease=${PRE}"
+
+  test:
+    name: Vet & Test
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: go test ./...
+
+  build:
+    name: Build (${{ matrix.label }})
+    needs: [prepare, test]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows
+            os: windows-latest
+            platforms: windows/amd64,windows/arm64
+            extra_flags: ""
+          - label: macos
+            os: macos-latest
+            platforms: darwin/universal
+            extra_flags: "-sign -"
+          - label: linux
+            os: ubuntu-latest
+            platforms: linux/amd64,linux/arm64
+            extra_flags: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build & Sign Updates with MyGo
+        shell: bash
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -z "${MYGO_UPDATER_PRIVATE_KEY}" ]]; then
+            echo "::warning::MYGO_UPDATER_PRIVATE_KEY is not set; building installers without signed update manifests."
+          fi
+          args=(-platform "${{ matrix.platforms }}" -version "${{ needs.prepare.outputs.version }}")
+          if [[ -n "${{ matrix.extra_flags }}" ]]; then
+            # shellcheck disable=SC2206
+            args+=(${{ matrix.extra_flags }})
+          fi
+          go tool mygo build "${args[@]}"
+
+      - name: Package Windows portable zip
+        if: matrix.label == 'windows'
+        shell: pwsh
+        run: |
+          $ver = "${{ needs.prepare.outputs.version }}"
+          foreach ($arch in @("amd64", "arm64")) {
+            $dir = "build/windows-$arch"
+            if (Test-Path $dir) {
+              # Include only the app bundle files (exclude setup exe / update json if placed inside).
+              $items = Get-ChildItem $dir | Where-Object { $_.Name -notlike "*-setup-*" -and $_.Name -notlike "update-*.json" -and $_.Name -notlike "*.delta" -and $_.Name -notlike "*.tar.gz" -and $_.Name -notlike "install.*" }
+              if ($items) {
+                Compress-Archive -Path $items.FullName -DestinationPath "build/lanmountain-desktop-$ver-windows-$arch-portable.zip" -Force
+              }
+            }
+          }
+
+      - name: Collect release artifacts & update manifests
+        shell: bash
+        run: |
+          mkdir -p dist-upload
+          case "${{ matrix.label }}" in
+            windows)
+              cp build/windows-*/*setup*.exe build/*-setup-*.exe build/*.zip dist-upload/ 2>/dev/null || true
+              cp build/windows-*/update-*.json build/windows-*/*.tar.gz build/windows-*/*.delta build/windows-*/install.ps1 dist-upload/ 2>/dev/null || true
+              cp build/update-*.json build/install.ps1 dist-upload/ 2>/dev/null || true
+              ;;
+            macos)
+              cp build/darwin-*/*.dmg build/*.dmg dist-upload/ 2>/dev/null || true
+              cp build/darwin-*/update-*.json build/darwin-*/*.tar.gz build/darwin-*/*.delta build/darwin-*/install.sh dist-upload/ 2>/dev/null || true
+              if [ -d "build/darwin-universal" ]; then
+                (cd build/darwin-universal && zip -r "../../dist-upload/lanmountain-desktop-${{ needs.prepare.outputs.version }}-darwin-universal-app.zip" ./*.app) || true
+              fi
+              ;;
+            linux)
+              cp build/linux-*/*.tar.gz build/linux-*/*.deb build/linux-*/*.rpm build/linux-*/*.delta build/linux-*/update-*.json build/linux-*/install.sh dist-upload/ 2>/dev/null || true
+              for arch in amd64 arm64; do
+                if [ -f "build/linux-${arch}/PKGBUILD" ]; then
+                  cp "build/linux-${arch}/PKGBUILD" "dist-upload/PKGBUILD-${arch}"
+                fi
+              done
+              ;;
+          esac
+          ls -lh dist-upload/
+
+      - name: Upload platform artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.label }}
+          path: dist-upload/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          ls -lh
+
+      - name: Compose release notes
+        id: notes
+        env:
+          VER: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          ## 阑山桌面 __TAG__
+
+          基于 **MyGo + TinadecUI** 原生 GPU 引擎打造，支持 **Windows / macOS / Linux** 三平台与 **JS (`goja`) / Wasm (`wazero`)** 双沙盒插件系统。
+
+          ### 下载说明
+          | 平台 | 推荐文件 | 说明 |
+          | --- | --- | --- |
+          | **Windows (x64 / ARM64)** | `*-setup-__VER__-*.exe` | 安装版（推荐，支持应用内自动更新） |
+          | **Windows (便携版)** | `*-windows-*-portable.zip` | 解压即用，无需安装 |
+          | **macOS (Universal)** | `*-__VER__.dmg` | Apple Silicon / Intel 通用（临时签名，首次打开若提示请在终端执行 `xattr -cr /Applications/阑山桌面.app`） |
+          | **Linux (Debian / Ubuntu)** | `*.deb` | `sudo apt install ./lanmountain-desktop_*.deb` |
+          | **Linux (Fedora / RHEL)** | `*.rpm` | `sudo dnf install ./lanmountain-desktop-*.rpm` |
+          | **Linux (通用)** | `*-linux-*.tar.gz` | 含 `install.sh`，安装至 `~/.local` 支持自动更新 |
+          | **Linux (Arch)** | `PKGBUILD-amd64 / PKGBUILD-arm64` | 使用 `makepkg -si` 构建安装 |
+
+          ### 插件市场
+          打开「设置 → 插件 → 插件市场」，即可一键下载安装官方 **JS / Wasm** 插件（自动校验 SHA-256）。
+
+          ### 完整性校验
+          所有产物校验和见附件 `SHA256SUMS.txt`；`update-*.json` 为 `mygo` Ed25519 签名自动更新清单。
+          EOF
+          sed -i "s/__TAG__/${TAG}/g; s/__VER__/${VER}/g" release-notes.md
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: "阑山桌面 ${{ needs.prepare.outputs.tag }}"
+          target_commitish: ${{ github.sha }}
+          body_path: release-notes.md
+          files: artifacts/*
+          generate_release_notes: true
+          draft: ${{ needs.prepare.outputs.draft == 'true' }}
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}

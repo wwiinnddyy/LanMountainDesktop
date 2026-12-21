@@ -1,11 +1,9 @@
-name: Build & Release
+name: CI
 
 on:
   push:
     branches:
       - mygo
-    tags:
-      - "v*"
   pull_request:
     branches:
       - mygo
@@ -13,6 +11,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CGO_ENABLED: "0"
@@ -67,16 +69,6 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Compute build version
-        id: ver
-        shell: bash
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Build with MyGo
         shell: bash
         run: |
@@ -85,17 +77,13 @@ jobs:
             # shellcheck disable=SC2206
             args+=(${{ matrix.extra_flags }})
           fi
-          if [[ -n "${{ steps.ver.outputs.version }}" ]]; then
-            args+=(-version "${{ steps.ver.outputs.version }}")
-          fi
           go tool mygo build "${args[@]}"
 
       - name: Package Windows portable zip
         if: matrix.label == 'windows'
         shell: pwsh
         run: |
-          $ver = "${{ steps.ver.outputs.version }}"
-          if (-not $ver) { $ver = (Get-Content mygo.json | ConvertFrom-Json).version }
+          $ver = (Get-Content mygo.json | ConvertFrom-Json).version
           foreach ($arch in @("amd64", "arm64")) {
             $dir = "build/windows-$arch"
             if (Test-Path $dir) {
@@ -134,31 +122,3 @@ jobs:
           name: lanmountain-desktop-${{ matrix.label }}
           path: dist-upload/*
           if-no-files-found: error
-
-  release:
-    name: Publish GitHub Release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          merge-multiple: true
-
-      - name: Checksum files
-        run: |
-          cd artifacts
-          sha256sum * > SHA256SUMS.txt
-          ls -lh
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/*
-          generate_release_notes: true
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}

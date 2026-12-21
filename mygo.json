@@ -2,10 +2,14 @@
   "name": "阑山桌面",
   "slug": "lanmountain-desktop",
   "identifier": "com.lanmountain.desktop",
-  "version": "2.0.0-alpha.1",
+  "version": "1.0.0-rc.1",
   "icon": "resources/icon.png",
   "out": "build",
   "main": ".",
+  "updates": {
+    "publicKey": "z1Vjh1C0GRJpnGWVB3siKMbuXj91bxz//E7LuMiHIiU=",
+    "github": "wwiinnddyy/LanMountainDesktop"
+  },
   "windows": {
     "icon": "resources/icon.ico"
   },
