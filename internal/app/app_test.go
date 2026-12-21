@@ -3,11 +3,14 @@ package app
 import (
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
+	"github.com/LanMountain/LanMountainDesktop/internal/plugin"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -94,9 +97,9 @@ func newDesktopTestApp(t *testing.T) (*App, *ui.Tester, grid.Layout) {
 	const winW, winH float32 = 1280, 800
 	a := New()
 	a.State.EditMode = true
-	a.State.ClearSlots()
-	a.State.Slots = []grid.Slot{
-		{ID: "slot-1", Label: "插槽 01", Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
+	a.State.ClearSlotsIn(false)
+	a.State.BoardSlots = []grid.Slot{
+		{ID: "board-slot-1", Label: "插槽 01", Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
 	}
 	cw, ch := a.computeCanvasSize(winW, winH)
 	a.State.SetCanvasSize(cw, ch)
@@ -114,7 +117,7 @@ func TestMouseDragMoveSlot(t *testing.T) {
 	to := ui.Point{X: dst.X + dst.W/2, Y: topBarHeight + dst.Y + dst.H/2}
 	tt.Drag(from, to)
 
-	got := a.State.Slots[0]
+	got := a.State.BoardSlots[0]
 	if got.Col != 2 || got.Row != 2 {
 		t.Fatalf("expected slot moved to (2,2) via mouse drag, got (%d,%d)", got.Col, got.Row)
 	}
@@ -130,7 +133,7 @@ func TestMouseResizeHandles(t *testing.T) {
 	to := ui.Point{X: from.X + stepX, Y: from.Y + stepY}
 	tt.Drag(from, to)
 
-	got := a.State.Slots[0]
+	got := a.State.BoardSlots[0]
 	if got.ColSpan != 3 || got.RowSpan != 3 {
 		t.Fatalf("expected corner resize to 3x3, got %dx%d", got.ColSpan, got.RowSpan)
 	}
@@ -142,7 +145,7 @@ func TestMouseResizeHandles(t *testing.T) {
 	to = ui.Point{X: from.X + stepX, Y: from.Y}
 	tt.Drag(from, to)
 
-	got = a.State.Slots[0]
+	got = a.State.BoardSlots[0]
 	if got.ColSpan != 4 || got.RowSpan != 3 {
 		t.Fatalf("expected right-edge resize to 4x3, got %dx%d", got.ColSpan, got.RowSpan)
 	}
@@ -154,7 +157,7 @@ func TestMouseResizeHandles(t *testing.T) {
 	to = ui.Point{X: from.X, Y: from.Y + stepY}
 	tt.Drag(from, to)
 
-	got = a.State.Slots[0]
+	got = a.State.BoardSlots[0]
 	if got.ColSpan != 4 || got.RowSpan != 4 {
 		t.Fatalf("expected bottom-edge resize to 4x4, got %dx%d", got.ColSpan, got.RowSpan)
 	}
@@ -173,7 +176,7 @@ func TestTouchDragAndResizeSlot(t *testing.T) {
 	tt.Touch(1, ui.TouchMoved, end)
 	tt.Touch(1, ui.TouchEnded, end)
 
-	got := a.State.Slots[0]
+	got := a.State.BoardSlots[0]
 	if got.Col != 2 || got.Row != 1 {
 		t.Fatalf("expected slot moved to (2,1) via touch drag, got (%d,%d)", got.Col, got.Row)
 	}
@@ -187,7 +190,7 @@ func TestTouchDragAndResizeSlot(t *testing.T) {
 	tt.Touch(2, ui.TouchMoved, hEnd)
 	tt.Touch(2, ui.TouchEnded, hEnd)
 
-	got = a.State.Slots[0]
+	got = a.State.BoardSlots[0]
 	if got.ColSpan != 3 || got.RowSpan != 3 {
 		t.Fatalf("expected slot resized to 3x3 via touch, got %dx%d", got.ColSpan, got.RowSpan)
 	}
@@ -197,9 +200,9 @@ func TestSelectionAndMobileReflow(t *testing.T) {
 	const winW, winH float32 = 1280, 800
 	a := New()
 	a.State.EditMode = true
-	a.State.Slots = []grid.Slot{
-		{ID: "slot-1", Label: "插槽 01", Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
-		{ID: "slot-2", Label: "插槽 02", Col: 2, Row: 0, ColSpan: 2, RowSpan: 2},
+	a.State.BoardSlots = []grid.Slot{
+		{ID: "board-slot-1", Label: "插槽 01", Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
+		{ID: "board-slot-2", Label: "插槽 02", Col: 2, Row: 0, ColSpan: 2, RowSpan: 2},
 	}
 	cw, ch := a.computeCanvasSize(winW, winH)
 	a.State.SetCanvasSize(cw, ch)
@@ -207,11 +210,11 @@ func TestSelectionAndMobileReflow(t *testing.T) {
 	tt := ui.NewTester(a.View, winW, winH)
 	lay := a.State.CurrentLayout()
 
-	// Click slot-1 selects it cleanly.
+	// Click board-slot-1 selects it cleanly.
 	r1 := lay.SlotRect(0, 0, 2, 2)
 	tt.ClickAt(ui.Point{X: r1.X + r1.W/2, Y: topBarHeight + r1.Y + r1.H/2})
-	if a.State.SelectedSlotID != "slot-1" {
-		t.Fatalf("expected slot-1 selected after click, got %q", a.State.SelectedSlotID)
+	if a.State.SelectedSlotID != "board-slot-1" {
+		t.Fatalf("expected board-slot-1 selected after click, got %q", a.State.SelectedSlotID)
 	}
 
 	// Click empty canvas deselects cleanly.
@@ -221,19 +224,19 @@ func TestSelectionAndMobileReflow(t *testing.T) {
 		t.Fatalf("expected selection cleared after clicking empty space, got %q", a.State.SelectedSlotID)
 	}
 
-	// Drag slot-1 onto slot-2's outer edge (1 col right): triggers mobile neighbor reflow (no merge).
+	// Drag board-slot-1 onto board-slot-2's outer edge (1 col right): triggers mobile neighbor reflow (no merge).
 	r2 := lay.SlotRect(2, 0, 2, 2)
 	tt.Drag(
 		ui.Point{X: r1.X + r1.W/2, Y: topBarHeight + r1.Y + r1.H/2},
 		ui.Point{X: r2.X + 8, Y: topBarHeight + r2.Y + 8},
 	)
-	s1, _ := a.State.SlotByID("slot-1")
-	s2, _ := a.State.SlotByID("slot-2")
+	s1, _ := a.State.SlotByID("board-slot-1")
+	s2, _ := a.State.SlotByID("board-slot-2")
 	if s1.Col != 1 || s1.Row != 0 {
-		t.Fatalf("expected slot-1 at (1,0) via edge reflow, got (%d,%d)", s1.Col, s1.Row)
+		t.Fatalf("expected board-slot-1 at (1,0) via edge reflow, got (%d,%d)", s1.Col, s1.Row)
 	}
 	if grid.Overlaps(s1, s2) {
-		t.Fatalf("expected slot-2 to reflow cleanly without overlap: s1=%+v s2=%+v", s1, s2)
+		t.Fatalf("expected board-slot-2 to reflow cleanly without overlap: s1=%+v s2=%+v", s1, s2)
 	}
 }
 
@@ -241,9 +244,9 @@ func TestDragCenterMergesStack(t *testing.T) {
 	const winW, winH float32 = 1280, 800
 	a := New()
 	a.State.EditMode = true
-	a.State.Slots = []grid.Slot{
-		{ID: "slot-1", Label: "插槽 01", Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
-		{ID: "slot-2", Label: "插槽 02", Col: 2, Row: 0, ColSpan: 2, RowSpan: 2},
+	a.State.BoardSlots = []grid.Slot{
+		{ID: "board-slot-1", Label: "插槽 01", Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
+		{ID: "board-slot-2", Label: "插槽 02", Col: 2, Row: 0, ColSpan: 2, RowSpan: 2},
 	}
 	cw, ch := a.computeCanvasSize(winW, winH)
 	a.State.SetCanvasSize(cw, ch)
@@ -251,19 +254,19 @@ func TestDragCenterMergesStack(t *testing.T) {
 	tt := ui.NewTester(a.View, winW, winH)
 	lay := a.State.CurrentLayout()
 
-	// Drag slot-1 squarely onto slot-2's CENTER merge zone -> merges into 2-layer stack.
+	// Drag board-slot-1 squarely onto board-slot-2's CENTER merge zone -> merges into 2-layer stack.
 	r1 := lay.SlotRect(0, 0, 2, 2)
 	r2 := lay.SlotRect(2, 0, 2, 2)
 	tt.Drag(
 		ui.Point{X: r1.X + r1.W/2, Y: topBarHeight + r1.Y + r1.H/2},
 		ui.Point{X: r2.X + r2.W/2, Y: topBarHeight + r2.Y + r2.H/2},
 	)
-	if len(a.State.Slots) != 1 {
-		t.Fatalf("expected 1 merged stack slot, got %d", len(a.State.Slots))
+	if len(a.State.BoardSlots) != 1 {
+		t.Fatalf("expected 1 merged stack slot, got %d", len(a.State.BoardSlots))
 	}
-	merged := a.State.Slots[0]
-	if merged.ID != "slot-2" || merged.StackCount() != 2 {
-		t.Fatalf("expected slot-2 with 2 stacked items, got %+v", merged)
+	merged := a.State.BoardSlots[0]
+	if merged.ID != "board-slot-2" || merged.StackCount() != 2 {
+		t.Fatalf("expected board-slot-2 with 2 stacked items, got %+v", merged)
 	}
 }
 
@@ -272,7 +275,7 @@ func TestStackLifecycleAndCarouselSwipe(t *testing.T) {
 	a := New()
 	a.State.OpenStackOverlay("slot-1")
 	a.syncAll()
-	tt := ui.NewTester(a.View, winW, winH)
+	tt := ui.NewTester(a.DesktopView, winW, winH)
 
 	sl, ok := a.State.SlotByID("slot-1")
 	if !ok || sl.StackCount() != 3 || sl.ClampedActiveIndex() != 0 {
@@ -408,7 +411,7 @@ func TestBrowseModeDoesNotSelectSlot(t *testing.T) {
 	if a.State.SelectedSlotID != "" {
 		t.Fatalf("expected no selection in browse mode after mouse swipe, got %q", a.State.SelectedSlotID)
 	}
-	sl, _ := a.State.SlotByID("slot-1")
+	sl, _ := a.State.SlotByID("board-slot-1")
 	if sl.ClampedActiveIndex() != 1 {
 		t.Fatalf("expected browse swipe to flip stack to layer 1, got %d", sl.ClampedActiveIndex())
 	}
@@ -478,7 +481,7 @@ func TestUnstackRemovesGhostAndKeepsCarouselSwiping(t *testing.T) {
 	a := New()
 	a.State.OpenStackOverlay("slot-1")
 	a.syncAll()
-	tt := ui.NewTester(a.View, winW, winH)
+	tt := ui.NewTester(a.DesktopView, winW, winH)
 
 	// 1. Drag the active card UP straight out of the expanded stack (3 -> 2 layers).
 	tt.Drag(
@@ -560,7 +563,7 @@ func TestResizeGrowStaysSingleWidget(t *testing.T) {
 
 	// Enlarge slot-1 from 2×1 -> 2×2 via DragResizeBottom.
 	sl := a.State.Slots[0]
-	a.State.Drag = DragState{Kind: DragResizeBottom, SlotID: "slot-1", Orig: sl, Preview: sl, Valid: true}
+	a.State.Drag = DragState{Kind: DragResizeBottom, SlotID: "slot-1", IsDesktop: true, Orig: sl, Preview: sl, Valid: true}
 	a.State.UpdateDrag(0, lay.StepY(), cw, ch)
 	if !a.State.CommitDrag() {
 		t.Fatal("expected resize commit to succeed")
@@ -579,7 +582,7 @@ func TestExpandedFloatingCardInteractive(t *testing.T) {
 	a := New() // starts directly in browse mode (no bottom buttons!)
 	a.State.OpenStackOverlay("slot-1")
 	a.syncAll()
-	tt := ui.NewTester(a.View, winW, winH)
+	tt := ui.NewTester(a.DesktopView, winW, winH)
 
 	if err := tt.Click("悬空交互 · 点按触发"); err != nil {
 		t.Fatalf("clicking interactive button inside floating card failed: %v", err)
@@ -595,7 +598,7 @@ func TestExpandedFloatingCardInteractive(t *testing.T) {
 func TestCarouselArrowsSwitchWithoutClosing(t *testing.T) {
 	const winW, winH float32 = 1280, 800
 	a := New()
-	a.State.OpenStackOverlay("slot-1")
+	a.State.OpenStackOverlay("board-slot-1")
 	a.syncAll()
 	tt := ui.NewTester(a.View, winW, winH)
 	tt.Advance(400 * time.Millisecond)
@@ -604,10 +607,10 @@ func TestCarouselArrowsSwitchWithoutClosing(t *testing.T) {
 	if err := tt.Click("下一层"); err != nil {
 		t.Fatalf("click next arrow failed: %v", err)
 	}
-	if a.State.StackOverlaySlotID != "slot-1" {
+	if a.State.StackOverlaySlotID != "board-slot-1" {
 		t.Fatalf("expected overlay to stay open after clicking next arrow, got %q", a.State.StackOverlaySlotID)
 	}
-	if sl, _ := a.State.SlotByID("slot-1"); sl.ClampedActiveIndex() != 1 {
+	if sl, _ := a.State.SlotByID("board-slot-1"); sl.ClampedActiveIndex() != 1 {
 		t.Fatalf("expected layer 1 after clicking next arrow, got %d", sl.ClampedActiveIndex())
 	}
 
@@ -615,10 +618,10 @@ func TestCarouselArrowsSwitchWithoutClosing(t *testing.T) {
 	if err := tt.Click("上一层"); err != nil {
 		t.Fatalf("click prev arrow failed: %v", err)
 	}
-	if a.State.StackOverlaySlotID != "slot-1" {
+	if a.State.StackOverlaySlotID != "board-slot-1" {
 		t.Fatalf("expected overlay to stay open after clicking prev arrow, got %q", a.State.StackOverlaySlotID)
 	}
-	if sl, _ := a.State.SlotByID("slot-1"); sl.ClampedActiveIndex() != 0 {
+	if sl, _ := a.State.SlotByID("board-slot-1"); sl.ClampedActiveIndex() != 0 {
 		t.Fatalf("expected layer 0 after clicking prev arrow, got %d", sl.ClampedActiveIndex())
 	}
 }
@@ -823,6 +826,68 @@ func TestStatusBarConfigPersistenceAndVisibility(t *testing.T) {
 	if !tt.HasText("个组件") {
 		t.Fatalf("expected slot count item in top status bar when ShowSlotCount=true")
 	}
+
+	// Verify redesigned top status bar uses clean vertical hairline dividers (zero middle-dot separator)
+	// and keeps sleek bounded pill sizing even at max 80 DIP height.
+	a.State.SetStatusBarHeight(80)
+	a.State.UpdateStatusBar(func(cfg *grid.StatusBarConfig) {
+		cfg.ShowClock = true
+		cfg.ShowSeconds = true
+		cfg.ShowDate = true
+	})
+	a.syncAll()
+	tt.Frame()
+	for _, txt := range tt.Texts() {
+		if strings.Contains(txt, " · ") && (strings.Contains(txt, ":") || strings.Contains(txt, "/")) {
+			t.Fatalf("expected no middle-dot separator in redesigned status bar clock/date, got %q", txt)
+		}
+	}
+	if !tt.HasText("月") || !tt.HasText("日") {
+		t.Fatalf("expected formatted Chinese date in redesigned status bar, texts=%v", tt.Texts())
+	}
+
+	// HideContent=true keeps reserved height while hiding every pill and text.
+	a.State.SetStatusBarHeight(64)
+	a.State.SetStatusBarHideContent(true)
+	a.syncAll()
+	if _, ch := a.computeCanvasSize(1280, 800); ch != 800-64-a.State.DockReserveHeight() {
+		t.Fatalf("expected canvas height using custom 64 DIP bar, got %v", ch)
+	}
+	tt.Frame()
+	if tt.HasText("个组件") {
+		t.Fatal("expected all top notification bar content hidden when HideContent=true")
+	}
+
+	// Explicit 0 DIP height collapses the notification bar completely and persists.
+	a.State.SetStatusBarHeight(0)
+	if a.State.StatusBarHeight() != 0 {
+		t.Fatalf("expected collapsed 0 DIP height, got %v", a.State.StatusBarHeight())
+	}
+	if _, ch := a.computeCanvasSize(1280, 800); ch != 800-a.State.DockReserveHeight() {
+		t.Fatalf("expected full canvas height at 0 DIP bar, got %v", ch)
+	}
+	snap2, err := grid.LoadFrom(a.State.layoutPath)
+	if err != nil {
+		t.Fatalf("LoadFrom failed: %v", err)
+	}
+	if snap2.StatusBar == nil || !snap2.StatusBar.HeightSet || snap2.StatusBar.Height != 0 || !snap2.StatusBar.HideContent {
+		t.Fatalf("expected persisted Height=0 HeightSet=true HideContent=true, got %+v", snap2.StatusBar)
+	}
+
+	// Settings page exposes height slider, master switch, and quick hide/restore button.
+	a.State.SettingsSection = SettingsSectionBars
+	a.syncAll()
+	ttSet := ui.NewTester(a.SettingsView, 1020, 720)
+	ttSet.Frame()
+	if _, ok := ttSet.AccessByRole(ui.RoleSlider, "通知栏高度"); !ok {
+		t.Fatal("expected 通知栏高度 slider in Settings")
+	}
+	if _, ok := ttSet.AccessByRole(ui.RoleSwitch, "显示通知栏内容"); !ok {
+		t.Fatal("expected 显示通知栏内容 switch in Settings")
+	}
+	if !ttSet.HasText("恢复显示") {
+		t.Fatal("expected 恢复显示 button when HideContent=true")
+	}
 	_ = a2
 }
 
@@ -1021,7 +1086,7 @@ func TestWidgetDrawerFingerPullToTopRowNoScrollHijack(t *testing.T) {
 	a := New()
 	a.State.EditMode = true
 	a.State.Grid.Density = 4
-	a.State.Slots = nil
+	a.State.BoardSlots = nil
 	a.State.ToggleWidgetDrawer()
 	a.syncAll()
 
@@ -1063,11 +1128,11 @@ func TestWidgetDrawerFingerPullToTopRowNoScrollHijack(t *testing.T) {
 	}
 	tt.FingerUp(ui.Point{X: 400, Y: 90})
 	tt.Frame()
-	if len(a.State.Slots) != 1 {
-		t.Fatalf("expected 1 dropped widget slot, got %d", len(a.State.Slots))
+	if len(a.State.BoardSlots) != 1 {
+		t.Fatalf("expected 1 dropped widget slot, got %d", len(a.State.BoardSlots))
 	}
-	if a.State.Slots[0].Row != 0 {
-		t.Fatalf("expected widget placed on top row (Row=0), got Row=%d", a.State.Slots[0].Row)
+	if a.State.BoardSlots[0].Row != 0 {
+		t.Fatalf("expected widget placed on top row (Row=0), got Row=%d", a.State.BoardSlots[0].Row)
 	}
 }
 
@@ -1196,13 +1261,13 @@ func TestClockWidgetsProportionalResizeAndVariants(t *testing.T) {
 	stepX, stepY := lay.StepX(), lay.StepY()
 
 	// Free edge resize must be rejected.
-	a.State.Drag = DragState{Kind: DragResizeRight, SlotID: sl.ID, Orig: sl, Preview: sl, Valid: true}
+	a.State.Drag = DragState{Kind: DragResizeRight, SlotID: sl.ID, IsDesktop: true, Orig: sl, Preview: sl, Valid: true}
 	if a.State.UpdateDrag(stepX*2, 0, 1280, 720) || a.State.Drag.Active() {
 		t.Fatal("expected DragResizeRight to be rejected for proportional clock widget")
 	}
 
 	// Corner resize scales strictly from 2×1 -> 4×2.
-	a.State.Drag = DragState{Kind: DragResizeCorner, SlotID: sl.ID, Orig: sl, Preview: sl, Valid: true}
+	a.State.Drag = DragState{Kind: DragResizeCorner, SlotID: sl.ID, IsDesktop: true, Orig: sl, Preview: sl, Valid: true}
 	a.State.UpdateDrag(stepX*2, stepY*1, 1280, 720)
 	if a.State.Drag.Preview.ColSpan != 4 || a.State.Drag.Preview.RowSpan != 2 {
 		t.Fatalf("expected corner proportional resize preview 4x2, got %dx%d", a.State.Drag.Preview.ColSpan, a.State.Drag.Preview.RowSpan)
@@ -1243,14 +1308,14 @@ func TestDockDragToDeleteAndPopoverDelete(t *testing.T) {
 	cw, ch := a.computeCanvasSize(winW, winH)
 	a.canvasW, a.canvasH = cw, ch
 	a.State.SetCanvasSize(cw, ch)
-	if len(a.State.Slots) == 0 {
-		t.Fatal("expected default slots")
+	if len(a.State.BoardSlots) == 0 {
+		t.Fatal("expected default board slots")
 	}
-	target := a.State.Slots[0]
-	before := len(a.State.Slots)
+	target := a.State.BoardSlots[0]
+	before := len(a.State.BoardSlots)
 
 	// 1. Drag into Dock bar strip -> OverDeleteZone activates; dragging back up clears it.
-	a.State.Drag = DragState{Kind: DragMove, SlotID: target.ID, Orig: target, Preview: target, Valid: true, StartWinY: 120}
+	a.State.Drag = DragState{Kind: DragMove, SlotID: target.ID, IsDesktop: false, Orig: target, Preview: target, Valid: true, StartWinY: 120}
 	a.State.Drag.CurWinY = topBarHeight + ch + 18
 	a.State.UpdateDrag(0, ch+18-74, cw, ch)
 	if !a.State.Drag.OverDeleteZone {
@@ -1262,18 +1327,18 @@ func TestDockDragToDeleteAndPopoverDelete(t *testing.T) {
 		t.Fatal("expected OverDeleteZone=false after dragging back onto desktop grid")
 	}
 
-	// 2. Drag back into Dock bar and commit -> removes slot immediately.
+	// 2. Drag back into Dock bar and commit -> removes slot immediately from BoardSlots only.
 	a.State.Drag.CurWinY = topBarHeight + ch + 20
 	a.State.UpdateDrag(0, ch+20-74, cw, ch)
 	if !a.State.CommitDrag() {
 		t.Fatal("expected CommitDrag in delete zone to remove slot")
 	}
-	if len(a.State.Slots) != before-1 {
-		t.Fatalf("expected slot count %d after Dock delete, got %d", before-1, len(a.State.Slots))
+	if len(a.State.BoardSlots) != before-1 {
+		t.Fatalf("expected board slot count %d after Dock delete, got %d", before-1, len(a.State.BoardSlots))
 	}
 
-	// 3. Selected popover delete button removes slot cleanly.
-	rem := a.State.Slots[0]
+	// 3. Selected popover delete button removes board slot cleanly.
+	rem := a.State.BoardSlots[0]
 	a.State.SelectSlot(rem.ID)
 	a.selectedPopoverSig.Set(rem.ID)
 	a.syncAll()
@@ -1283,11 +1348,11 @@ func TestDockDragToDeleteAndPopoverDelete(t *testing.T) {
 	if !tt.HasText("删除") {
 		t.Fatal("expected floating selected-slot popover with 删除 action")
 	}
-	beforePop := len(a.State.Slots)
+	beforePop := len(a.State.BoardSlots)
 	tt.Click("删除")
 	tt.Frame()
-	if len(a.State.Slots) != beforePop-1 {
-		t.Fatalf("expected popover 删除 to remove slot: want %d, got %d", beforePop-1, len(a.State.Slots))
+	if len(a.State.BoardSlots) != beforePop-1 {
+		t.Fatalf("expected popover 删除 to remove board slot: want %d, got %d", beforePop-1, len(a.State.BoardSlots))
 	}
 }
 
@@ -1326,7 +1391,7 @@ func TestWeatherWidgetAndStandaloneSettings(t *testing.T) {
 		t.Fatalf("expected clock item config isolated from weather config, got %+v", gotC.ActiveItem().Config)
 	}
 
-	// Verify standalone Weather settings page opens for all 4 dedicated weather kinds.
+	// Verify standalone Weather settings page redirects to global Settings -> 天气 (no duplicate per-widget controls).
 	for _, wk := range []string{
 		grid.StackItemKindWeather,
 		grid.StackItemKindWeatherSquare,
@@ -1345,9 +1410,39 @@ func TestWeatherWidgetAndStandaloneSettings(t *testing.T) {
 		a.widgetSettingsSlotID = tmpSlot.ID
 		ttW := ui.NewTester(a.WidgetSettingsView, 520, 640)
 		ttW.Frame()
-		if !ttW.HasText("天气城市与实况") || !ttW.HasText("摄氏 °C") {
-			t.Fatalf("expected Weather-specific options in standalone settings for %q", wk)
+		if !ttW.HasText("全局统一天气设置") || !ttW.HasText("前往全局天气设置") {
+			t.Fatalf("expected global weather redirect card in standalone settings for %q", wk)
 		}
+		if ttW.HasText("天气城市与实况") || ttW.HasText("摄氏 °C") {
+			t.Fatalf("expected duplicate per-widget weather controls removed from standalone settings for %q", wk)
+		}
+	}
+
+	// Verify global Settings window now includes a dedicated 天气 tab managing city, unit, display switches, and persistence.
+	a.State.layoutPath = filepath.Join(t.TempDir(), "layout.json")
+	a.State.SettingsSection = SettingsSectionWeather
+	a.syncAll()
+	ttGS := ui.NewTester(a.SettingsView, 1020, 720)
+	ttGS.Frame()
+	for _, must := range []string{"天气城市与实况", "单位与显示选项", "摄氏 °C", "华氏 °F", "上海"} {
+		if !ttGS.HasText(must) {
+			t.Fatalf("expected %q in global Settings 天气 tab", must)
+		}
+	}
+	a.State.UpdateWeather(func(wc *grid.WeatherConfig) {
+		wc.City = "杭州"
+		wc.Lat = 30.2741
+		wc.Lon = 120.1551
+		wc.Unit = "F"
+		wc.ShowHourly = false
+	})
+	a.bumpWeather()
+	snapW, err := grid.LoadFrom(a.State.layoutPath)
+	if err != nil {
+		t.Fatalf("LoadFrom failed: %v", err)
+	}
+	if snapW.Weather == nil || snapW.Weather.City != "杭州" || snapW.Weather.Unit != "F" || snapW.Weather.ShowHourly {
+		t.Fatalf("expected persisted global Weather config, got %+v", snapW.Weather)
 	}
 
 	// Verify standalone Clock settings page renders Clock-specific controls (NOT weather controls).
@@ -1379,7 +1474,7 @@ func TestAllWidgetsAlwaysShowContentAtHighDensity(t *testing.T) {
 	a.State.Grid.PaddingX = 16
 	a.State.Grid.PaddingY = 16
 	a.State.SetCanvasSize(a.computeCanvasSize(winW, winH))
-	a.State.Slots = []grid.Slot{
+	a.State.BoardSlots = []grid.Slot{
 		{ID: "d21", Label: "数字时钟", Col: 0, Row: 0, ColSpan: 2, RowSpan: 1, Items: []grid.StackItem{{ID: "i1", Label: "数字时钟", Kind: grid.StackItemKindClock}}},
 		{ID: "a22", Label: "转盘大时钟", Col: 2, Row: 0, ColSpan: 2, RowSpan: 2, Items: []grid.StackItem{{ID: "i2", Label: "转盘大时钟", Kind: grid.StackItemKindAnalogClock}}},
 		{ID: "w21", Label: "世界时钟", Col: 4, Row: 0, ColSpan: 2, RowSpan: 1, Items: []grid.StackItem{{ID: "i3", Label: "世界时钟", Kind: grid.StackItemKindWorldClock}}},
@@ -1394,7 +1489,7 @@ func TestAllWidgetsAlwaysShowContentAtHighDensity(t *testing.T) {
 	tt := ui.NewTester(a.View, winW, winH)
 	tt.Frame()
 
-	for _, mustShow := range []string{"北京", "上海", "杭州", "深圳", "纽约", "东京", "伦敦", "今天", "明天", "后天", "12"} {
+	for _, mustShow := range []string{"北京", "纽约", "东京", "伦敦", "今天", "明天", "后天", "12"} {
 		if !tt.HasText(mustShow) {
 			t.Fatalf("expected %q to stay visible at high density=10 (never hidden by size threshold)", mustShow)
 		}
@@ -1783,7 +1878,7 @@ func TestDesktopModeMultiPageCreateEdgeTurnAndPersist(t *testing.T) {
 
 	// 3. Dragging a widget from page 0 past right edge auto-creates page 1 and carries the widget over.
 	slot0 := a.State.Slots[0]
-	a.State.Drag = DragState{Kind: DragMove, SlotID: slot0.ID, Orig: slot0, Preview: slot0, Valid: true, Moved: true}
+	a.State.Drag = DragState{Kind: DragMove, SlotID: slot0.ID, IsDesktop: true, Orig: slot0, Preview: slot0, Valid: true, Moved: true}
 	if !a.State.MoveDragToPage(1) {
 		t.Fatal("expected MoveDragToPage(1) to auto-create page 2")
 	}
@@ -1895,7 +1990,7 @@ func TestDesktopModeMultiPageCreateEdgeTurnAndPersist(t *testing.T) {
 	// and canceling after auto-creating a temp page cleans up the stray blank page.
 	a.State.SetDesktopPage(1)
 	s0 := a.State.PageSlots(1)[0]
-	a.State.Drag = DragState{Kind: DragMove, SlotID: s0.ID, Orig: s0, Preview: s0, Valid: true, Moved: true}
+	a.State.Drag = DragState{Kind: DragMove, SlotID: s0.ID, IsDesktop: true, Orig: s0, Preview: s0, Valid: true, Moved: true}
 	a.updateDesktopEdgeTurn(1250, 1280)
 	if a.State.DesktopPagePeekDX >= 0 || !a.State.DesktopEdgeCreate || a.State.DesktopEdgeTurnDir != 1 {
 		t.Fatalf("expected right-edge peek creating new page, got peek=%v dir=%d create=%v",
@@ -1948,7 +2043,7 @@ func TestDesktopCanvasIsolationAndWindowsGestureToggle(t *testing.T) {
 	// Moving P1 widget left onto Page 0 where (0,0) is already occupied must succeed via FindFirstFit fallback!
 	a.State.DesktopPage = 1
 	p1 := a.State.Slots[1]
-	a.State.Drag = DragState{Kind: DragMove, SlotID: p1.ID, Orig: p1, Preview: p1, Valid: true, Moved: true}
+	a.State.Drag = DragState{Kind: DragMove, SlotID: p1.ID, IsDesktop: true, Orig: p1, Preview: p1, Valid: true, Moved: true}
 	if !a.State.MoveDragToPage(0) {
 		t.Fatal("expected MoveDragToPage(0) from page 1 -> page 0 to succeed")
 	}
@@ -1975,5 +2070,734 @@ func TestDesktopCanvasIsolationAndWindowsGestureToggle(t *testing.T) {
 	ttSet.Frame()
 	if _, ok := ttSet.AccessByRole(ui.RoleSwitch, "屏蔽 Windows 边缘手势"); !ok {
 		t.Fatal("expected RoleSwitch for 屏蔽 Windows 边缘手势 inside Settings")
+	}
+}
+
+func TestMarkdownNoteParserToggleAndEditor(t *testing.T) {
+	// 1. Block parser recognizes headings, tasks, bullets, ordered lists, quotes, rules, paragraphs.
+	src := "# 标题\n- [ ] 待完成\n- [x] 已完成\n- 普通项\n1. 第一步\n> 引用\n---\n普通正文"
+	blocks := parseMarkdownBlocks(src)
+	if len(blocks) != 8 {
+		t.Fatalf("expected 8 parsed blocks, got %d: %+v", len(blocks), blocks)
+	}
+	if blocks[0].kind != mdHeading || blocks[0].level != 1 || blocks[1].kind != mdTask || blocks[1].checked || !blocks[2].checked {
+		t.Fatalf("unexpected block kinds: %+v", blocks[:3])
+	}
+	if blocks[3].kind != mdBullet || blocks[4].kind != mdOrdered || blocks[5].kind != mdQuote || blocks[6].kind != mdRule {
+		t.Fatalf("unexpected block kinds: %+v", blocks[3:7])
+	}
+
+	// 2. Inline parser tokenizes bold, italic, code, strike cleanly.
+	spans := parseMarkdownInline("hello **bold** *it* `code` ~~del~~!")
+	if len(spans) < 7 {
+		t.Fatalf("expected inline spans tokenized, got %+v", spans)
+	}
+
+	// 3. Task line toggling flips exact source line cleanly.
+	toggled, ok := toggleMarkdownTaskLine(src, 1)
+	if !ok || !strings.Contains(toggled, "- [x] 待完成") {
+		t.Fatalf("expected line 1 toggled to checked, got ok=%v %q", ok, toggled)
+	}
+
+	// 4. Single unified free-resize Markdown note widget (no duplicate wide template, no ratio lock).
+	spec, found := WidgetSpecByKind(grid.StackItemKindMarkdownNote)
+	if !found || spec.Proportional || spec.Category != WidgetCatTools {
+		t.Fatalf("expected free-resize Markdown note spec, got %+v", spec)
+	}
+	if len(spec.Variants) != 1 {
+		t.Fatalf("expected single starter variant with no ratio templates, got %+v", spec.Variants)
+	}
+	for _, w := range BuiltInWidgets() {
+		if w.Kind == grid.StackItemKindMarkdownNoteWide {
+			t.Fatalf("expected legacy duplicate markdown_note_wide removed from catalog: %+v", w)
+		}
+	}
+
+	// 5. Clicking a task checkbox directly on the desktop card toggles it WITHOUT opening inline editor.
+	a := New()
+	a.State.layoutPath = filepath.Join(t.TempDir(), "layout.json")
+	a.State.EditMode = false
+	a.State.Slots = nil
+	sl, ok := a.State.AddWidgetSlot(grid.StackItemKindMarkdownNote, "公告板", 2, 2)
+	if !ok {
+		t.Fatal("failed to add Markdown noticeboard slot")
+	}
+	if sl.IsProportional() {
+		t.Fatal("expected markdown_note slot NOT to be proportionally locked")
+	}
+	// Verify free resize along right edge, bottom edge, and corner to arbitrary aspect ratios.
+	a.State.SetCanvasSize(1280, 720)
+	lay := a.State.CurrentLayout()
+	a.State.Drag = DragState{Kind: DragResizeRight, SlotID: sl.ID, IsDesktop: true, Orig: sl, Preview: sl, Valid: true}
+	if !a.State.UpdateDrag(lay.StepX()*2, 0, 1280, 720) || !a.State.CommitDrag() {
+		t.Fatal("expected free horizontal resize on markdown_note to succeed")
+	}
+	sl, _ = a.State.SlotByID(sl.ID)
+	if sl.ColSpan != 4 || sl.RowSpan != 2 {
+		t.Fatalf("expected 4x2 after free right resize, got %dx%d", sl.ColSpan, sl.RowSpan)
+	}
+	a.State.Drag = DragState{Kind: DragResizeBottom, SlotID: sl.ID, IsDesktop: true, Orig: sl, Preview: sl, Valid: true}
+	if !a.State.UpdateDrag(0, lay.StepY()*1, 1280, 720) || !a.State.CommitDrag() {
+		t.Fatal("expected free vertical resize on markdown_note to succeed")
+	}
+	sl, _ = a.State.SlotByID(sl.ID)
+	if sl.ColSpan != 4 || sl.RowSpan != 3 {
+		t.Fatalf("expected 4x3 after free bottom resize, got %dx%d", sl.ColSpan, sl.RowSpan)
+	}
+	a.updateWidgetItemConfig(sl.ID, func(it *grid.StackItem) {
+		it.SetConfig("title", "本周公告")
+		it.SetConfig("content", "# 公告\n- [ ] 准备演示文稿\n> 记得保持专注。")
+	})
+	a.syncAll()
+	tt := ui.NewTester(a.DesktopView, 1280, 760)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "准备演示文稿"); !ok {
+		t.Fatal("expected interactive task checkbox on desktop noticeboard in Browse Mode")
+	}
+	cb, _ := tt.AccessByRole(ui.RoleCheckBox, "准备演示文稿")
+	tt.ClickAt(ui.Point{X: cb.Bounds.X + cb.Bounds.W/2, Y: cb.Bounds.Y + cb.Bounds.H/2})
+	tt.Frame()
+	got, _ := a.State.SlotByID(sl.ID)
+	if !strings.Contains(got.ActiveItem().ConfigString("content", ""), "- [x] 准备演示文稿") {
+		t.Fatalf("expected clicking checkbox to persist checked task, got %q", got.ActiveItem().ConfigString("content", ""))
+	}
+	if a.editingNoteItemID != "" {
+		t.Fatal("expected checkbox toggle NOT to enter inline editor")
+	}
+
+	// 5b. Clicking non-edit areas of the noticeboard card (e.g. body/margin) must NOT enter edit mode!
+	layNote := a.State.CurrentLayout()
+	nr := layNote.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
+	tt.ClickAt(ui.Point{X: nr.X + nr.W*0.5, Y: topBarHeight + nr.Y + nr.H*0.78})
+	tt.Frame()
+	if a.editingNoteItemID != "" {
+		t.Fatalf("expected clicking non-edit area of note NOT to enter edit mode, got %q", a.editingNoteItemID)
+	}
+
+	// 6. Clicking the dedicated noticeboard edit pencil enters inline editing with rich formatting toolbar!
+	editBtn, ok := tt.AccessByRole(ui.RoleButton, "编辑公告")
+	if !ok {
+		t.Fatal("expected inline 编辑公告 button on noticeboard card in Browse Mode")
+	}
+	tt.ClickAt(ui.Point{X: editBtn.Bounds.X + editBtn.Bounds.W*0.5, Y: editBtn.Bounds.Y + editBtn.Bounds.H*0.5})
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if a.editingNoteItemID != got.ActiveItem().ID {
+		t.Fatalf("expected clicking noticeboard body to open inline editor, got %q", a.editingNoteItemID)
+	}
+	for _, must := range []string{"B", "H1", "H2", "完成"} {
+		if !tt.HasText(must) {
+			t.Fatalf("expected inline formatting toolbar button %q", must)
+		}
+	}
+	// Clicking "B" inserts bold formatting markdown!
+	tt.Click("B")
+	tt.Frame()
+	if !strings.Contains(a.inlineNoteBodySig.Peek(), "**") {
+		t.Fatalf("expected B toolbar button to insert bold markdown, got %q", a.inlineNoteBodySig.Peek())
+	}
+	// Clicking "完成" commits and exits inline editing cleanly.
+	tt.Click("完成")
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if a.editingNoteItemID != "" {
+		t.Fatal("expected clicking 完成 to exit inline editor")
+	}
+
+	// 7. Standalone Widget Settings still exposes Markdown editor, color swatches & free-resize guidance.
+	a.widgetSettingsSlotID = sl.ID
+	ttWS := ui.NewTester(a.WidgetSettingsView, 860, 600)
+	ttWS.Frame()
+	for _, must := range []string{"便签标题与内容（Markdown）", "便签主题色", "暖琥珀", "显示标题栏", "自由缩放"} {
+		if !ttWS.HasText(must) {
+			t.Fatalf("expected %q in standalone Markdown note settings", must)
+		}
+	}
+}
+
+func TestBoardAndDesktopSlotIndependence(t *testing.T) {
+	a := New()
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "layout.json")
+	a.State.layoutPath = path
+
+	origBoardLen := len(a.State.BoardSlots)
+	origDeskLen := len(a.State.Slots)
+	if origBoardLen == 0 || origDeskLen == 0 {
+		t.Fatal("expected both BoardSlots and Slots seeded with defaults")
+	}
+
+	// Ensure globally unique IDs across modes.
+	deskIDs := map[string]bool{}
+	for _, sl := range a.State.Slots {
+		deskIDs[sl.ID] = true
+	}
+	for _, sl := range a.State.BoardSlots {
+		if deskIDs[sl.ID] {
+			t.Fatalf("expected unique slot IDs across modes, collided on %q", sl.ID)
+		}
+	}
+
+	// 1. Add a Markdown note to Board Mode ONLY -> Desktop Mode must stay unchanged.
+	bNote, ok := a.State.AddWidgetSlotIn(false, grid.StackItemKindMarkdownNote, "看板便签", 2, 2)
+	if !ok {
+		t.Fatal("failed to add slot to Board Mode")
+	}
+	if len(a.State.BoardSlots) != origBoardLen+1 {
+		t.Fatalf("expected BoardSlots=%d, got %d", origBoardLen+1, len(a.State.BoardSlots))
+	}
+	if len(a.State.Slots) != origDeskLen {
+		t.Fatalf("adding to Board Mode leaked into Desktop Mode: want %d, got %d", origDeskLen, len(a.State.Slots))
+	}
+
+	// 2. Add a Clock to Desktop Mode ONLY -> Board Mode must stay unchanged.
+	dClock, ok := a.State.AddWidgetSlotIn(true, grid.StackItemKindClock, "桌面时钟", 2, 1)
+	if !ok {
+		t.Fatal("failed to add slot to Desktop Mode")
+	}
+	if len(a.State.Slots) != origDeskLen+1 {
+		t.Fatalf("expected Slots=%d, got %d", origDeskLen+1, len(a.State.Slots))
+	}
+	if len(a.State.BoardSlots) != origBoardLen+1 {
+		t.Fatalf("adding to Desktop Mode leaked into Board Mode: want %d, got %d", origBoardLen+1, len(a.State.BoardSlots))
+	}
+
+	// 3. Remove from Board Mode -> Desktop Mode keeps all widgets intact.
+	if !a.State.RemoveSlot(bNote.ID) {
+		t.Fatal("expected RemoveSlot on board note to succeed")
+	}
+	if len(a.State.BoardSlots) != origBoardLen {
+		t.Fatalf("expected BoardSlots=%d after delete, got %d", origBoardLen, len(a.State.BoardSlots))
+	}
+	if len(a.State.Slots) != origDeskLen+1 {
+		t.Fatalf("deleting Board slot affected Desktop Mode: want %d, got %d", origDeskLen+1, len(a.State.Slots))
+	}
+
+	// 4. Verify persistence writes separate "slots" and "boardSlots" arrays.
+	snap, err := grid.LoadFrom(path)
+	if err != nil {
+		t.Fatalf("LoadFrom failed: %v", err)
+	}
+	if len(snap.Slots) != origDeskLen+1 || len(snap.BoardSlots) != origBoardLen {
+		t.Fatalf("unexpected persisted counts: slots=%d boardSlots=%d", len(snap.Slots), len(snap.BoardSlots))
+	}
+	foundClockInDesk := false
+	for _, sl := range snap.Slots {
+		if sl.ID == dClock.ID {
+			foundClockInDesk = true
+		}
+	}
+	for _, sl := range snap.BoardSlots {
+		if sl.ID == dClock.ID {
+			t.Fatalf("desktop widget %q leaked into persisted boardSlots", dClock.ID)
+		}
+	}
+	if !foundClockInDesk {
+		t.Fatalf("expected %q persisted in desktop slots", dClock.ID)
+	}
+
+	// 5. Verify legacy migration when boardSlots is absent (nil) in layout.json.
+	legacySnap := grid.Snapshot{
+		Config: grid.DefaultConfig(),
+		Slots: []grid.Slot{
+			{ID: "slot-1", Label: "P0", Page: 0, Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
+			{ID: "slot-2", Label: "P1", Page: 1, Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
+		},
+		DesktopPageCount: 2,
+	}
+	legacyPath := filepath.Join(tmpDir, "legacy.json")
+	if err := grid.SaveTo(legacyPath, legacySnap); err != nil {
+		t.Fatalf("SaveTo legacy failed: %v", err)
+	}
+	loaded, err := grid.LoadFrom(legacyPath)
+	if err != nil {
+		t.Fatalf("LoadFrom legacy failed: %v", err)
+	}
+	if loaded.BoardSlots != nil {
+		t.Fatalf("expected nil BoardSlots in legacy snapshot, got %+v", loaded.BoardSlots)
+	}
+}
+
+func TestRealWidgetStackExpansionCleanAndIsolated(t *testing.T) {
+	a := New()
+	a.State.layoutPath = filepath.Join(t.TempDir(), "layout.json")
+	a.State.Grid.Density = 10
+	a.State.StatusBar.Height = 80
+	a.State.StatusBar.HeightSet = true
+	a.State.EditMode = false
+	a.State.Slots = []grid.Slot{
+		{
+			ID: "slot-1", Label: "天气", Page: 0, Col: 12, Row: 0, ColSpan: 4, RowSpan: 2,
+			Items: []grid.StackItem{
+				{ID: "slot-1-item-11", Label: "天气", Kind: grid.StackItemKindWeather, Config: map[string]string{"city": "北京"}},
+				{ID: "slot-3-item-13", Label: "数字时钟", Kind: grid.StackItemKindClock},
+			},
+			ActiveIndex: 0,
+		},
+	}
+	a.State.BoardSlots = []grid.Slot{
+		{
+			ID: "board-slot-1", Label: "看板天气", Page: 0, Col: 0, Row: 0, ColSpan: 4, RowSpan: 2,
+			Items: []grid.StackItem{
+				{ID: "board-slot-1-item-1", Label: "看板天气", Kind: grid.StackItemKindWeather, Config: map[string]string{"city": "上海"}},
+			},
+		},
+	}
+	a.syncAll()
+
+	// Coexisting tiny Board Mode (360×467) and fullscreen Desktop Mode (1920×1080).
+	ttBoard := ui.NewTester(a.BoardView, 360, 467)
+	ttBoard.Frame()
+	ttDesk := ui.NewTester(a.DesktopView, 1920, 1080)
+	ttDesk.Frame()
+
+	// Open the stack overlay strictly in Desktop Mode.
+	cw, ch := a.computeCanvasSize(1920, 1080)
+	if !a.State.OpenStackOverlayIn(true, "slot-1", cw, ch) {
+		t.Fatal("failed to open Desktop stack overlay")
+	}
+	a.syncAll()
+	ttBoard.Frame()
+	ttDesk.Frame()
+
+	// 1. Overlay must NOT appear inside the coexisting Board Mode window!
+	if ttBoard.HasText("1 / 2 层") || ttBoard.HasText("数字时钟") {
+		t.Fatal("expected Desktop Mode stack overlay NOT to bleed into Board Mode window")
+	}
+
+	// 2. Hero origin must come from Desktop Mode's 1920×1080 layout, NOT Board Mode's 360×467!
+	if a.State.StackOverlayOrigin.X < 600 {
+		t.Fatalf("expected Desktop hero origin X from 1920px layout (col 12), got X=%.1f", a.State.StackOverlayOrigin.X)
+	}
+
+	// 3. Expanded real widget cards must NEVER render raw internal item IDs or debug dimensions.
+	for _, junk := range []string{"slot-1-item-11", "slot-3-item-13", "4×2"} {
+		if ttDesk.HasText(junk) {
+			t.Fatalf("expected raw debug text %q removed from expanded real widget card", junk)
+		}
+	}
+
+	// 4. Flipping to layer 2 (数字时钟) must update the header to the active item's label!
+	if err := ttDesk.Click("下一层"); err != nil {
+		t.Fatalf("click next layer failed: %v", err)
+	}
+	ttDesk.Frame()
+	if !ttDesk.HasText("数字时钟") || !ttDesk.HasText("2 / 2 层") {
+		t.Fatalf("expected header updated to 数字时钟 / 2 / 2 层, texts=%v", ttDesk.Texts())
+	}
+
+	// 5. Updating global weather city reflects immediately inside expanded card (no stale snapshot).
+	a.State.UpdateWeather(func(wc *grid.WeatherConfig) {
+		wc.City = "杭州"
+		wc.Lat = 30.2741
+		wc.Lon = 120.1551
+	})
+	a.bumpWeather()
+	ttDesk.Frame()
+	if !ttDesk.HasText("杭州") {
+		t.Fatalf("expected live global weather change (杭州) reflected immediately inside expanded card")
+	}
+
+	// 6. Unstacking layer 0 (天气) leaves single-item slot-1 with refreshed Label="数字时钟" (not stale "天气").
+	if _, ok := a.State.UnstackItem("slot-1", 0); !ok {
+		t.Fatal("UnstackItem failed")
+	}
+	rem, _ := a.State.SlotByIDIn(true, "slot-1")
+	if rem.Label != "数字时钟" {
+		t.Fatalf("expected remaining slot label refreshed to 数字时钟, got %q", rem.Label)
+	}
+}
+
+func TestPerSlotRefreshIsolationNoAnimationReplay(t *testing.T) {
+	a := New()
+	a.State.layoutPath = filepath.Join(t.TempDir(), "layout.json")
+	a.State.Slots = []grid.Slot{
+		{
+			ID: "note-1", Label: "便签", Page: 0, Col: 0, Row: 0, ColSpan: 3, RowSpan: 3,
+			Items: []grid.StackItem{{ID: "note-1-item-1", Label: "便签", Kind: grid.StackItemKindMarkdownNote}},
+		},
+		{
+			ID: "clock-1", Label: "数字时钟", Page: 0, Col: 3, Row: 0, ColSpan: 2, RowSpan: 1,
+			Items: []grid.StackItem{{ID: "clock-1-item-1", Label: "数字时钟", Kind: grid.StackItemKindClock}},
+		},
+		{
+			ID: "weather-1", Label: "天气", Page: 0, Col: 5, Row: 0, ColSpan: 2, RowSpan: 1,
+			Items: []grid.StackItem{{ID: "weather-1-item-1", Label: "天气", Kind: grid.StackItemKindWeather}},
+		},
+	}
+	a.syncAll()
+	tt := ui.NewTester(a.DesktopView, 1280, 720)
+	tt.Frame()
+
+	beforeGlobal := a.slotsRevSig.Peek()
+	beforeNote := a.slotConfigSig("note-1").Peek()
+	beforeClock := a.slotConfigSig("clock-1").Peek()
+	beforeWeather := a.slotConfigSig("weather-1").Peek()
+
+	// Typing a single character in note-1 must bump ONLY note-1's signal —
+	// never global slotsRevSig and never clock-1 / weather-1 signals.
+	a.persistInlineBody("note-1", "# 标题\n新内容A")
+	tt.Frame()
+	if a.slotsRevSig.Peek() != beforeGlobal {
+		t.Fatalf("editing note-1 bumped global slotsRevSig: %d -> %d", beforeGlobal, a.slotsRevSig.Peek())
+	}
+	if a.slotConfigSig("note-1").Peek() != beforeNote+1 {
+		t.Fatalf("expected note-1 config signal incremented once, got %d -> %d", beforeNote, a.slotConfigSig("note-1").Peek())
+	}
+	if a.slotConfigSig("clock-1").Peek() != beforeClock || a.slotConfigSig("weather-1").Peek() != beforeWeather {
+		t.Fatalf("editing note-1 leaked into unrelated widget signals: clock=%d weather=%d",
+			a.slotConfigSig("clock-1").Peek(), a.slotConfigSig("weather-1").Peek())
+	}
+	if !tt.HasText("新内容A") {
+		t.Fatal("expected updated note text rendered immediately in place")
+	}
+
+	// Entering & exiting inline edit mode must also stay strictly scoped to note-1.
+	noteItem, _ := a.State.SlotByIDIn(true, "note-1")
+	a.beginInlineNoteEdit(noteItem.ActiveItem())
+	tt.Frame()
+	if a.slotsRevSig.Peek() != beforeGlobal {
+		t.Fatalf("beginInlineNoteEdit bumped global slotsRevSig: %d -> %d", beforeGlobal, a.slotsRevSig.Peek())
+	}
+	a.endInlineNoteEdit()
+	tt.Frame()
+	if a.slotsRevSig.Peek() != beforeGlobal {
+		t.Fatalf("endInlineNoteEdit bumped global slotsRevSig: %d -> %d", beforeGlobal, a.slotsRevSig.Peek())
+	}
+}
+
+func TestWidgetRegistryDynamicRegisterAndFallback(t *testing.T) {
+	a := New()
+	const pluginKind = "plugin:demo:hello"
+	a.RegisterWidget(&WidgetProvider{
+		Spec: WidgetSpec{
+			ID:           "demo_hello",
+			Kind:         pluginKind,
+			Name:         "示例插件卡片",
+			Category:     WidgetCatTools,
+			Summary:      "动态注册测试插件组件",
+			Icon:         tinadecui.IconSparkles,
+			Proportional: false,
+			Variants:     []WidgetVariant{{ColSpan: 2, RowSpan: 1, Label: "2×1"}},
+		},
+		IsReal: true,
+		Render: func(a *App, c *ui.Context, tok tinadecui.Tokens, item grid.StackItem, colSpan, rowSpan int, cardW, cardH float32) {
+			ui.Text("HELLO_PLUGIN_FACE")
+		},
+		RenderSettings: func(a *App, c *ui.Context, tok tinadecui.Tokens, slotID string, item grid.StackItem) {
+			a.settingsCard(tok, "插件自定义设置", func() {
+				ui.Text("PLUGIN_SETTINGS_OK")
+			})
+		},
+	})
+	defer a.UnregisterWidget(pluginKind)
+
+	// 1. Legacy alias resolves cleanly to markdown_note provider.
+	if spec, ok := a.widgetRegistry().SpecByKind(grid.StackItemKindMarkdownNoteWide); !ok || spec.Kind != grid.StackItemKindMarkdownNote {
+		t.Fatalf("expected legacy markdown_note_wide alias to resolve to markdown_note, got ok=%v %+v", ok, spec)
+	}
+
+	// 2. Dynamic plugin appears in catalog, participates in grid hooks, renders face & settings.
+	a.State.Slots = nil
+	sl, ok := a.State.AddWidgetSlotIn(true, pluginKind, "示例插件卡片", 2, 1)
+	if !ok {
+		t.Fatal("failed to add dynamic plugin slot")
+	}
+	if !sl.ActiveItem().IsRealWidget() || sl.IsProportional() {
+		t.Fatalf("expected plugin hooks: IsReal=true Proportional=false, got real=%v prop=%v", sl.ActiveItem().IsRealWidget(), sl.IsProportional())
+	}
+	a.syncAll()
+	tt := ui.NewTester(a.DesktopView, 1280, 720)
+	tt.Frame()
+	if !tt.HasText("HELLO_PLUGIN_FACE") {
+		t.Fatal("expected dynamically registered plugin widget face rendered on desktop")
+	}
+	a.widgetSettingsSlotID = sl.ID
+	ttWS := ui.NewTester(a.WidgetSettingsView, 860, 600)
+	ttWS.Frame()
+	if !ttWS.HasText("PLUGIN_SETTINGS_OK") {
+		t.Fatal("expected dynamically registered plugin settings rendered in WidgetSettingsView")
+	}
+
+	// 3. Unregistering preserves the slot safely and degrades to fallback card ("组件未就绪").
+	if !a.UnregisterWidget(pluginKind) {
+		t.Fatal("expected UnregisterWidget to succeed")
+	}
+	tt.Frame()
+	if !tt.HasText("组件未就绪") {
+		t.Fatal("expected unregistered plugin slot to degrade safely to 组件未就绪 fallback card")
+	}
+	ttWS.Frame()
+	if !ttWS.HasText("组件未就绪") {
+		t.Fatal("expected unregistered plugin settings to degrade safely to 组件未就绪 card")
+	}
+}
+
+type mockPluginRuntime struct {
+	lastAction plugin.ActionEvent
+	renderCnt  int
+}
+
+func (m *mockPluginRuntime) Render(ctx plugin.RenderContext) (plugin.Node, error) {
+	m.renderCnt++
+	title := ctx.Config["greeting"]
+	if title == "" {
+		title = "你好插件"
+	}
+	checked := ctx.Config["done"] == "true"
+	return plugin.Node{
+		Type:  "column",
+		Style: plugin.NodeStyle{Padding: 10, Gap: 6},
+		Children: []plugin.Node{
+			{Type: "text", Text: title, Style: plugin.NodeStyle{FontSize: 15, FontWeight: "semibold"}},
+			{Type: "progress", Value: 0.65, Style: plugin.NodeStyle{Height: 6, Color: "accent"}},
+			{Type: "checkbox", Text: "完成打卡", Checked: checked, Action: "toggle_done"},
+			{Type: "button", Text: "切换问候", Action: "greet", Payload: "hi"},
+			{Type: "canvas", Style: plugin.NodeStyle{Height: 28}, Draw: []plugin.DrawCmd{
+				{Op: "fillRect", X: 0, Y: 0, W: 40, H: 12, Radius: 4, Color: "accent"},
+				{Op: "circle", X: 60, Y: 14, R: 8, StrokeWidth: 1.5, Color: "#10b981"},
+				{Op: "line", X: 80, Y: 4, X2: 120, Y2: 20, StrokeWidth: 2, Color: "muted"},
+			}},
+		},
+	}, nil
+}
+
+func (m *mockPluginRuntime) HandleAction(ev plugin.ActionEvent) (plugin.ActionResult, error) {
+	m.lastAction = ev
+	switch ev.Action {
+	case "toggle_done":
+		return plugin.ActionResult{ConfigPatch: map[string]string{"done": ev.Payload}}, nil
+	case "greet":
+		return plugin.ActionResult{ConfigPatch: map[string]string{"greeting": "已更新问候"}, Toast: "问候已更新"}, nil
+	}
+	return plugin.ActionResult{}, nil
+}
+
+func (m *mockPluginRuntime) Close() error { return nil }
+
+func TestSettingsRedesignAndPluginPhase1(t *testing.T) {
+	a := New()
+	// 1. Settings right pane removes redundant HeaderBar subtitle/title copy
+	// while keeping Grid actions cleanly inside the page card.
+	a.State.SettingsSection = SettingsSectionGrid
+	a.syncAll()
+	tt := ui.NewTester(a.SettingsView, 1020, 720)
+	tt.Frame()
+	if tt.HasText("控制 1:1 正方形网格密度、间距、圆角与辅助显示") {
+		t.Fatal("expected redundant HeaderBar subtitle removed from Settings right pane")
+	}
+	if !tt.HasText("布局重置") || !tt.HasText("恢复默认") || !tt.HasText("清空插槽") {
+		t.Fatal("expected Grid reset controls relocated into 布局重置 card")
+	}
+
+	// 2. 插件 tab renders cleanly in empty state.
+	pluginsDir := filepath.Join(t.TempDir(), "plugins")
+	a.Plugins = plugin.NewManager(pluginsDir, nil)
+	if err := a.Plugins.Scan(); err != nil {
+		t.Fatalf("Scan failed: %v", err)
+	}
+	a.State.SettingsSection = SettingsSectionPlugins
+	a.settingsSecSig.Set(SettingsSectionPlugins)
+	a.syncAll()
+	tt.Frame()
+	if !tt.HasText("插件包与目录") || !tt.HasText("导入插件包") || !tt.HasText("还没有安装外部插件") {
+		t.Fatal("expected 插件 settings page empty state & actions rendered")
+	}
+
+	// 3. Install a manifest + attach mock runtime, verify card & schema rendering + pending banner.
+	plugDir := filepath.Join(pluginsDir, "com.example.phase1")
+	if err := os.MkdirAll(plugDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifestJSON := `{
+  "id": "com.example.phase1",
+  "name": "骨架测试插件",
+  "version": "0.1.0",
+  "author": "阑山",
+  "description": "验证统一 DSL 与 Schema",
+  "runtime": "wasm",
+  "entry": "widget.wasm",
+  "permissions": ["storage"],
+  "widgets": [{
+    "id": "card",
+    "name": "状态小卡",
+    "category": "tools",
+    "settingsSchema": [
+      {"key": "greeting", "label": "问候语", "type": "text", "default": "你好"},
+      {"key": "done", "label": "已完成", "type": "bool", "default": "false"},
+      {"key": "level", "label": "等级", "type": "number", "min": 1, "max": 5, "step": 1, "default": "2"},
+      {"key": "mode", "label": "模式", "type": "select", "default": "a", "options": [{"value": "a", "label": "简洁"}, {"value": "b", "label": "详细"}]},
+      {"key": "tint", "label": "主色", "type": "color", "default": "#3b82f6"}
+    ]
+  }]
+}`
+	if err := os.WriteFile(filepath.Join(plugDir, "manifest.json"), []byte(manifestJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plugDir, "widget.wasm"), []byte{0x00, 0x61, 0x73, 0x6d}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rt := &mockPluginRuntime{}
+	a.Plugins.RegisterRuntime(plugin.RuntimeWasm, func(p *plugin.LoadedPlugin) (plugin.Runtime, error) {
+		return rt, nil
+	})
+	if err := a.Plugins.Scan(); err != nil {
+		t.Fatalf("Scan with mock runtime failed: %v", err)
+	}
+	a.registerPluginWidgets()
+
+	// Toggle plugin triggers pending-restart banner in Settings.
+	a.Plugins.SetEnabled("com.example.phase1", true)
+	a.bumpSettings()
+	tt.Frame()
+	if !tt.HasText("骨架测试插件") || !tt.HasText("WASM") || !tt.HasText("将在下次启动阑山桌面时加载生效") {
+		t.Fatal("expected installed Wasm plugin card and pending-restart banner")
+	}
+
+	// Add plugin widget slot to Desktop Mode and test DSL rendering + action ConfigPatch.
+	kind := plugin.WidgetKind("com.example.phase1", "card")
+	a.State.Slots = nil
+	sl, ok := a.State.AddWidgetSlotIn(true, kind, "状态小卡", 2, 2)
+	if !ok {
+		t.Fatal("failed to add plugin widget slot")
+	}
+	a.syncAll()
+	ttD := ui.NewTester(a.DesktopView, 1280, 720)
+	ttD.Frame()
+	if !ttD.HasText("你好插件") || !ttD.HasText("切换问候") || !ttD.HasText("完成打卡") {
+		t.Fatal("expected plugin DSL nodes rendered on desktop")
+	}
+	ttD.Click("切换问候")
+	ttD.Frame()
+	if rt.lastAction.Action != "greet" || !ttD.HasText("已更新问候") {
+		t.Fatalf("expected action ConfigPatch applied cleanly, lastAction=%+v", rt.lastAction)
+	}
+
+	// Verify auto-generated settingsSchema UI renders in standalone WidgetSettingsView.
+	a.widgetSettingsSlotID = sl.ID
+	ttWS := ui.NewTester(a.WidgetSettingsView, 860, 600)
+	ttWS.Frame()
+	for _, must := range []string{"问候语", "已完成", "等级", "模式", "主色", "简洁", "详细"} {
+		if !ttWS.HasText(must) {
+			t.Fatalf("expected auto-generated schema control %q in WidgetSettingsView", must)
+		}
+	}
+}
+
+func TestDualJSAndWasmPluginsLiveUI(t *testing.T) {
+	a := New()
+	pluginsDir := filepath.Join(t.TempDir(), "plugins")
+	mgr := plugin.NewManager(pluginsDir, nil)
+	mgr.RegisterRuntime(plugin.RuntimeJS, plugin.NewJSRuntime)
+	mgr.RegisterRuntime(plugin.RuntimeWasm, plugin.NewWasmRuntime)
+	if _, err := mgr.InstallFromDir(filepath.Join("..", "..", "examples", "plugins", "hello-js")); err != nil {
+		t.Fatalf("install hello-js failed: %v", err)
+	}
+	if _, err := mgr.InstallFromDir(filepath.Join("..", "..", "examples", "plugins", "pulse-wasm")); err != nil {
+		t.Fatalf("install pulse-wasm failed: %v", err)
+	}
+	if err := mgr.Scan(); err != nil {
+		t.Fatalf("Scan failed: %v", err)
+	}
+	defer mgr.CloseAll()
+	a.Plugins = mgr
+	a.registerPluginWidgets()
+
+	// Settings 插件 tab displays both live ready badges and zero load errors.
+	a.State.SettingsSection = SettingsSectionPlugins
+	a.settingsSecSig.Set(SettingsSectionPlugins)
+	a.syncAll()
+	ttS := ui.NewTester(a.SettingsView, 1020, 720)
+	ttS.Frame()
+	for _, must := range []string{"JS · 已就绪", "Wasm · 已就绪", "专注计数器 (JS)", "声波脉冲 (Wasm)"} {
+		if !ttS.HasText(must) {
+			t.Fatalf("expected %q in Settings 插件 tab", must)
+		}
+	}
+
+	// Place both real plugin widgets on Desktop Mode and interact with both live.
+	a.State.Slots = nil
+	jsKind := plugin.WidgetKind("com.lanmountain.example.hello-js", "focus_counter")
+	wasmKind := plugin.WidgetKind("com.lanmountain.example.pulse-wasm", "pulse_meter")
+	if _, ok := a.State.AddWidgetSlotIn(true, jsKind, "专注计数", 2, 2); !ok {
+		t.Fatal("failed to place JS widget")
+	}
+	if _, ok := a.State.AddWidgetSlotIn(true, wasmKind, "声波脉冲", 2, 2); !ok {
+		t.Fatal("failed to place Wasm widget")
+	}
+	a.syncAll()
+	ttD := ui.NewTester(a.DesktopView, 1280, 720)
+	ttD.Frame()
+	if !ttD.HasText("0 / 6") || !ttD.HasText("#0") {
+		t.Fatal("expected initial JS and Wasm plugin widget faces on desktop")
+	}
+	ttD.Click("+1 次")
+	ttD.Frame()
+	if !ttD.HasText("1 / 6") {
+		t.Fatal("expected JS widget +1 action to persist and refresh face to 1 / 6")
+	}
+	ttD.Click("切换节奏")
+	ttD.Frame()
+	if !ttD.HasText("#1") {
+		t.Fatal("expected Wasm widget action to patch phase and refresh face to #1")
+	}
+}
+
+func TestWidgetMetricsGoldenBalance(t *testing.T) {
+	// Across realistic desktop densities, outer padding stays in the calm single-margin
+	// band (~4%..9% of short side), square analog dial stays around ~80.5% of outer card
+	// side, and integer span multiples preserve strict monotonic scaling.
+	for _, cfg := range []struct {
+		name string
+		w, h float32
+		den  int
+	}{
+		{"laptop_1360_d10", 1360, 740, 10},
+		{"laptop_1360_d6", 1360, 740, 6},
+		{"desktop_1920_d10", 1920, 960, 10},
+		{"compact_960_d8", 960, 540, 8},
+	} {
+		g := grid.Config{Density: cfg.den, Gap: 14, PaddingX: 16, PaddingY: 16}.Normalized()
+		lay := g.ComputeLayout(cfg.w, cfg.h)
+
+		r21 := lay.SlotRect(0, 0, 2, 1)
+		r42 := lay.SlotRect(0, 0, 4, 2)
+		r22 := lay.SlotRect(0, 0, 2, 2)
+		r44 := lay.SlotRect(0, 0, 4, 4)
+
+		for _, r := range []grid.Rect{r21, r42, r22, r44} {
+			pad := WidgetCardPad(r.W, r.H, false)
+			short := min(r.W, r.H)
+			ratio := pad / short
+			if pad < widgetPadMin || pad > widgetPadMax {
+				t.Fatalf("%s slot %.0fx%.0f pad=%.2f outside [%.0f, %.0f]", cfg.name, r.W, r.H, pad, widgetPadMin, widgetPadMax)
+			}
+			if ratio > 0.095 {
+				t.Fatalf("%s slot %.0fx%.0f pad ratio=%.3f too large (double padding risk)", cfg.name, r.W, r.H, ratio)
+			}
+		}
+
+		// Zero padding for full-bleed noticeboard.
+		if p := WidgetCardPad(r22.W, r22.H, true); p != 0 {
+			t.Fatalf("expected full-bleed pad=0, got %v", p)
+		}
+
+		pad21 := WidgetCardPad(r21.W, r21.H, false)
+		pad42 := WidgetCardPad(r42.W, r42.H, false)
+		m21 := ComputeWidgetMetrics(2, 1, r21.W-pad21*2, r21.H-pad21*2)
+		m42 := ComputeWidgetMetrics(4, 2, r42.W-pad42*2, r42.H-pad42*2)
+		if m42.ScaleWide() <= m21.ScaleWide() {
+			t.Fatalf("%s expected 4x2 wide scale > 2x1 scale: %.3f vs %.3f", cfg.name, m42.ScaleWide(), m21.ScaleWide())
+		}
+
+		pad22 := WidgetCardPad(r22.W, r22.H, false)
+		m22 := ComputeWidgetMetrics(2, 2, r22.W-pad22*2, r22.H-pad22*2)
+		dialFrac := m22.SquareDialSize() / min(r22.W, r22.H)
+		if dialFrac < 0.76 || dialFrac > 0.84 {
+			t.Fatalf("%s 2x2 square dial fraction %.3f outside calm optical band [0.76, 0.84]", cfg.name, dialFrac)
+		}
+		if m22.Wide || !m42.Wide {
+			t.Fatalf("%s aspect classification wrong: m22.Wide=%v m42.Wide=%v", cfg.name, m22.Wide, m42.Wide)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
+	"github.com/LanMountain/LanMountainDesktop/internal/plugin"
 	"github.com/LanMountain/LanMountainDesktop/resources"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	"github.com/egoist/mygo"
@@ -21,8 +22,13 @@ const appTitle = "阑山桌面"
 // App owns the 阑山桌面 state, reactive UI signals, main desktop window,
 // and standalone TinadecUI settings window.
 type App struct {
-	State        *State
-	win          *mygo.Window
+	State             *State
+	Widgets           *WidgetRegistry
+	Plugins           *plugin.Manager
+	pluginActionErr   string
+	pluginActionInfo  string
+	pluginTextSigs    map[string]*ui.Signal[string]
+	win               *mygo.Window
 	settingsWin       *mygo.Window
 	widgetSettingsWin *mygo.Window
 	widgetLibWin      *mygo.Window
@@ -35,8 +41,10 @@ type App struct {
 	desktopCanvasH float32
 
 	// Separate reactive signals so selection, dragging, stacking, and reflow stay silky.
-	slotIDs          []string
-	slotIDsVerSig    *ui.Signal[int]
+	slotIDs            []string
+	slotIDsVerSig      *ui.Signal[int]
+	boardSlotIDs       []string
+	boardSlotIDsVerSig *ui.Signal[int]
 	slotsRevSig        *ui.Signal[int]
 	selectedSig        *ui.Signal[string]
 	selectedPopoverSig *ui.Signal[string]
@@ -52,8 +60,17 @@ type App struct {
 	widgetDrawerSig         *ui.Signal[int]
 	widgetDrawerExpandedSig *ui.Signal[bool]
 	widgetSettingsRevSig    *ui.Signal[int]
+	slotConfigSigs          map[string]*ui.Signal[int]
 	weatherRevSig           *ui.Signal[int]
 	weatherQuerySig         *ui.Signal[string]
+	noteTitleSig            *ui.Signal[string]
+	noteContentSig          *ui.Signal[string]
+	noteEditorItemID        string
+	editingNoteSig          *ui.Signal[string]
+	inlineNoteTitleSig      *ui.Signal[string]
+	inlineNoteBodySig       *ui.Signal[string]
+	editingNoteItemID       string
+	inlineNoteArea          *ui.TextAreaElement
 	widgetSettingsSlotID string
 	weatherSearchResults []PresetCity
 	weatherSearchErr     string
@@ -115,7 +132,11 @@ type App struct {
 
 // New constructs a fresh 阑山桌面 App instance.
 func New() *App {
-	a := &App{State: NewState(), lastWheelAt: map[string]time.Time{}}
+	a := &App{
+		State:       NewState(),
+		Widgets:     DefaultWidgetRegistry(),
+		lastWheelAt: map[string]time.Time{},
+	}
 	a.ensureSignals()
 	return a
 }
@@ -127,8 +148,10 @@ func (a *App) ensureSignals() {
 	if a.lastWheelAt == nil {
 		a.lastWheelAt = map[string]time.Time{}
 	}
-	a.slotIDs = a.State.SlotIDs()
+	a.slotIDs = a.State.SlotIDsFor(true)
 	a.slotIDsVerSig = ui.NewSignal(0)
+	a.boardSlotIDs = a.State.SlotIDsFor(false)
+	a.boardSlotIDsVerSig = ui.NewSignal(0)
 	a.slotsRevSig = ui.NewSignal(0)
 	a.selectedSig = ui.NewSignal(a.State.SelectedSlotID)
 	a.selectedPopoverSig = ui.NewSignal("")
@@ -144,8 +167,14 @@ func (a *App) ensureSignals() {
 	a.widgetDrawerSig = ui.NewSignal(0)
 	a.widgetDrawerExpandedSig = ui.NewSignal(a.State.WidgetDrawerOpen && !a.State.WidgetDrawerClosing)
 	a.widgetSettingsRevSig = ui.NewSignal(0)
+	a.slotConfigSigs = map[string]*ui.Signal[int]{}
 	a.weatherRevSig = ui.NewSignal(0)
 	a.weatherQuerySig = ui.NewSignal("")
+	a.noteTitleSig = ui.NewSignal("")
+	a.noteContentSig = ui.NewSignal("")
+	a.editingNoteSig = ui.NewSignal("")
+	a.inlineNoteTitleSig = ui.NewSignal("")
+	a.inlineNoteBodySig = ui.NewSignal("")
 	a.widgetPullSig = ui.NewSignal(0)
 	a.desktopOpenSig = ui.NewSignal(a.DesktopOpen())
 	a.pageSig = ui.NewSignal(a.State.ActivePage())
@@ -167,7 +196,9 @@ func (a *App) ensureSignals() {
 		SettingsSectionGrid:       ui.NewScrollState(),
 		SettingsSectionWindow:     ui.NewScrollState(),
 		SettingsSectionBars:       ui.NewScrollState(),
+		SettingsSectionWeather:    ui.NewScrollState(),
 		SettingsSectionAppearance: ui.NewScrollState(),
+		SettingsSectionPlugins:    ui.NewScrollState(),
 		SettingsSectionSlot:       ui.NewScrollState(),
 	}
 	a.sliderSigs = map[string]*ui.Signal[float64]{}
@@ -198,6 +229,29 @@ func (a *App) sliderSig(key string, initial float64) *ui.Signal[float64] {
 	return sig
 }
 
+// slotConfigSig returns a per-slot reactive version signal so editing one widget
+// (e.g. typing in a Markdown note or changing a weather city) NEVER invalidates
+// or re-animates any other widget, the status bar, or the Dock.
+func (a *App) slotConfigSig(slotID string) *ui.Signal[int] {
+	if a.slotConfigSigs == nil {
+		a.slotConfigSigs = map[string]*ui.Signal[int]{}
+	}
+	sig, ok := a.slotConfigSigs[slotID]
+	if !ok {
+		sig = ui.NewSignal(0)
+		a.slotConfigSigs[slotID] = sig
+	}
+	return sig
+}
+
+func (a *App) bumpSlotConfig(slotID string) {
+	if slotID == "" {
+		return
+	}
+	sig := a.slotConfigSig(slotID)
+	sig.Set(sig.Peek() + 1)
+}
+
 func setSliderIfDiff(sig *ui.Signal[float64], v float64) {
 	if sig != nil && sig.Peek() != v {
 		sig.Set(v)
@@ -216,6 +270,7 @@ func (a *App) syncSliderSigs() {
 	setSliderIfDiff(a.sliderSig("wpBlur", float64(a.State.WallpaperBlur)), float64(a.State.WallpaperBlur))
 	setSliderIfDiff(a.sliderSig("wpDim", float64(int(float64(a.State.WallpaperDim)*100+0.5))), float64(int(float64(a.State.WallpaperDim)*100+0.5)))
 	setSliderIfDiff(a.sliderSig("dockSize", float64(a.State.DockHeight())), float64(a.State.DockHeight()))
+	setSliderIfDiff(a.sliderSig("statusBarH", float64(a.State.StatusBarHeight())), float64(a.State.StatusBarHeight()))
 	setSliderIfDiff(a.sliderSig("fontSize", float64(tinadecui.ClampBodyFont(a.State.BodyFontSize))), float64(tinadecui.ClampBodyFont(a.State.BodyFontSize)))
 	if sel := a.State.SelectedSlot(); sel != nil {
 		setSliderIfDiff(a.sliderSig("slotCol", float64(sel.Col+1)), float64(sel.Col+1))
@@ -305,6 +360,12 @@ func (a *App) bumpStackSwipe() {
 
 func (a *App) bumpFlyingCards() {
 	a.flyingCardsSig.Set(a.flyingCardsSig.Peek() + 1)
+}
+
+func (a *App) bumpWeather() {
+	if a.weatherRevSig != nil {
+		a.weatherRevSig.Set(a.weatherRevSig.Peek() + 1)
+	}
 }
 
 func (a *App) bumpWallpaper() {
@@ -447,10 +508,10 @@ func (a *App) stopClockTicker() {
 	}
 }
 
-// launchFlyingUnstack pops itemID out of slotID onto the desktop and animates a
-// GPU-springing flying card directly from fromRect into its newly assigned grid slot.
-func (a *App) launchFlyingUnstack(c *ui.Context, slotID, itemID string, fromRect grid.Rect) bool {
-	sl, ok := a.State.SlotByID(slotID)
+// launchFlyingUnstack pops itemID out of slotID onto the active mode's grid and animates a
+// GPU-springing flying card directly from fromRect into its newly assigned slot.
+func (a *App) launchFlyingUnstack(c *ui.Context, isDesktop bool, slotID, itemID string, fromRect grid.Rect) bool {
+	sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
 	if !ok {
 		return false
 	}
@@ -464,18 +525,26 @@ func (a *App) launchFlyingUnstack(c *ui.Context, slotID, itemID string, fromRect
 		a.syncAll()
 		return false
 	}
-	lay := a.State.CurrentLayout()
+	cw, ch := a.State.CanvasW, a.State.CanvasH
+	if c != nil {
+		cw, ch = a.canvasSizeFor(c, isDesktop)
+	}
+	lay := a.State.Grid.ComputeLayout(cw, ch)
 	r := lay.SlotRect(newSlot.Col, newSlot.Row, newSlot.ColSpan, newSlot.RowSpan)
-	toRect := grid.Rect{X: r.X, Y: topBarHeight + r.Y, W: r.W, H: r.H}
+	toRect := grid.Rect{X: r.X, Y: a.State.StatusBarHeight() + r.Y, W: r.W, H: r.H}
 	flyID := fmt.Sprintf("fly-%s-%d", item.ID, time.Now().UnixNano())
 	a.State.FlyingCards = append(a.State.FlyingCards, FlyingCardState{
-		ID:     flyID,
-		Label:  item.Label,
-		Kind:   item.Kind,
-		From:   fromRect,
-		To:     toRect,
-		Radius: a.State.SlotRadius(),
-		Landed: false,
+		ID:        flyID,
+		IsDesktop: isDesktop,
+		Label:     item.Label,
+		Kind:      item.Kind,
+		ColSpan:   newSlot.ColSpan,
+		RowSpan:   newSlot.RowSpan,
+		Item:      item,
+		From:      fromRect,
+		To:        toRect,
+		Radius:    a.State.SlotRadius(),
+		Landed:    false,
 	})
 	a.bumpFlyingCards()
 
@@ -507,7 +576,7 @@ func (a *App) launchFlyingUnstack(c *ui.Context, slotID, itemID string, fromRect
 		a.bumpFlyingCards()
 	}
 
-	if next, stillExists := a.State.SlotByID(slotID); stillExists && !next.IsStack() {
+	if next, stillExists := a.State.SlotByIDIn(isDesktop, slotID); stillExists && !next.IsStack() {
 		a.syncAll()
 		a.dismissStackOverlay(c)
 	} else {
@@ -516,9 +585,9 @@ func (a *App) launchFlyingUnstack(c *ui.Context, slotID, itemID string, fromRect
 	return true
 }
 
-// openStackOverlayAnimated records the source slot rect and launches a seamless
-// anchor-origin "一镜到底" expansion spring out of the desktop slot.
-func (a *App) openStackOverlayAnimated(c *ui.Context, slotID string) {
+// openStackOverlayAnimated records the exact source slot rect in the owning mode's
+// live canvas coordinates and launches a seamless anchor-origin expansion spring.
+func (a *App) openStackOverlayAnimated(c *ui.Context, slotID string, isDesktop bool) {
 	if a.cancelOverlayClose != nil {
 		a.cancelOverlayClose()
 		a.cancelOverlayClose = nil
@@ -527,7 +596,15 @@ func (a *App) openStackOverlayAnimated(c *ui.Context, slotID string) {
 		a.cancelOverlayExpand()
 		a.cancelOverlayExpand = nil
 	}
-	if !a.State.OpenStackOverlay(slotID) {
+	var ok bool
+	if c != nil {
+		cw, ch := a.canvasSizeFor(c, isDesktop)
+		ok = a.State.OpenStackOverlayIn(isDesktop, slotID, cw, ch)
+	} else {
+		_, _, ownerDesktop := a.State.slotPtrAndSlice(slotID)
+		ok = a.State.OpenStackOverlayIn(ownerDesktop, slotID, a.State.CanvasW, a.State.CanvasH)
+	}
+	if !ok {
 		return
 	}
 	// Arm the delayed expand timer BEFORE calling syncAll() so syncAll sees
@@ -837,22 +914,27 @@ func (a *App) syncGridLive() {
 }
 
 func (a *App) syncSlotIDsIfChanged() {
-	next := a.State.SlotIDs()
-	cur := a.slotIDs
-	if len(next) == len(cur) {
-		same := true
-		for i := range next {
-			if next[i] != cur[i] {
-				same = false
-				break
+	sameSlice := func(a1, b1 []string) bool {
+		if len(a1) != len(b1) {
+			return false
+		}
+		for i := range a1 {
+			if a1[i] != b1[i] {
+				return false
 			}
 		}
-		if same {
-			return
-		}
+		return true
 	}
-	a.slotIDs = next
-	a.slotIDsVerSig.Set(a.slotIDsVerSig.Peek() + 1)
+	nextDesk := a.State.SlotIDsFor(true)
+	if !sameSlice(nextDesk, a.slotIDs) {
+		a.slotIDs = nextDesk
+		a.slotIDsVerSig.Set(a.slotIDsVerSig.Peek() + 1)
+	}
+	nextBoard := a.State.SlotIDsFor(false)
+	if !sameSlice(nextBoard, a.boardSlotIDs) {
+		a.boardSlotIDs = nextBoard
+		a.boardSlotIDsVerSig.Set(a.boardSlotIDsVerSig.Peek() + 1)
+	}
 }
 
 func (a *App) applyWindowAppearance() {
@@ -893,7 +975,7 @@ func (a *App) applyWindowAppearance() {
 
 // Run loads any persisted grid layout, launches the frameless Board Mode window, and enters the event loop.
 func (a *App) Run() error {
-	a.State.SetCanvasSize(1320, 840-topBarHeight-a.State.DockReserveHeight())
+	a.State.SetCanvasSize(1320, 840-a.State.StatusBarHeight()-a.State.DockReserveHeight())
 	_ = a.State.EnableDefaultPersistence()
 	// Immediately synchronize reactive slotIDs, slotsRev, theme, vibrancy, and logo
 	// BEFORE creating the window so frame 0 renders the user's real saved board
@@ -908,9 +990,14 @@ func (a *App) Run() error {
 
 	mygo.App.OnReady(func() {
 		_ = mygo.App.Dock.SetIcon(resources.IconPNG)
+		a.InitPlugins()
 		a.OpenBoardMode()
 	})
-	return mygo.App.Run()
+	err := mygo.App.Run()
+	if a.Plugins != nil {
+		a.Plugins.CloseAll()
+	}
+	return err
 }
 
 // View renders the Board Mode component board canvas (default view used by tests).
@@ -940,9 +1027,9 @@ func (a *App) renderModeView(isDesktop bool) {
 			a.State.ToastMessage = ""
 		}
 	})
-	// Place toasts cleanly below the top status bar so they never cover the bottom Dock buttons.
+	// Place toasts cleanly below the top notification bar so they never cover either bar or Dock buttons.
 	ui.ToastViewport(func(v ui.Element) {
-		v.Style(s.Of(s.AlignSelf(s.Center), s.Margin(52, 0, 0, 0)))
+		v.Style(s.Of(s.AlignSelf(s.Center), s.Margin(max(float32(12), a.State.StatusBarHeight()+6), 0, 0, 0)))
 	})
 
 	ui.DynamicOn(func() string {

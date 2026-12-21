@@ -165,11 +165,11 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 	showSeconds := item.ConfigBool("showSeconds", true)
 	showDate := item.ConfigBool("showDate", true)
 	showProgress := item.ConfigBool("showProgress", true)
-	w, h := effectiveClockBox(colSpan, rowSpan, cardW, cardH)
+	m := ComputeWidgetMetrics(colSpan, rowSpan, cardW, cardH)
 	hhmm := formatClockHHMM(now, hour24)
 	sec := now.Format("05")
 	dateShort := fmt.Sprintf("%02d/%02d %s", int(now.Month()), now.Day(), weekdayCN(now.Weekday()))
-	dateLong := fmt.Sprintf("%d 月 %d 日 · %s", int(now.Month()), now.Day(), weekdayCN(now.Weekday()))
+	dateLong := fmt.Sprintf("%d月%d日 · %s", int(now.Month()), now.Day(), weekdayCN(now.Weekday()))
 	period := periodCN(now.Hour())
 	dayFrac := float32(now.Hour()*3600+now.Minute()*60+now.Second()) / 86400.0
 	if dayFrac < 0.02 {
@@ -181,7 +181,7 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 
 	compact := colSpan == 1 && rowSpan == 1
 	if compact {
-		sc := clockScale(w, h, 132, 132)
+		sc := m.ScaleMini()
 		ui.Column().
 			IgnoreInput(true).
 			Style(s.Of(
@@ -189,17 +189,17 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 				s.Height(s.Fill),
 				s.Align(s.Center),
 				s.Justify(s.Center),
-				s.Gap(2*sc),
+				s.Gap(3*sc),
 			)).
 			Children(func() {
 				ui.Text(hhmm).Style(s.Of(
-					s.FontSize(28*sc),
+					s.FontSize(31*sc),
 					s.FontWeight(s.Bold),
 					s.TextColor(t.TextPrimary),
 					s.SingleLine(true),
 				))
 				ui.Text(dateShort).Style(s.Of(
-					s.FontSize(11*sc),
+					s.FontSize(12*sc),
 					s.TextColor(t.TextMuted),
 					s.SingleLine(true),
 				))
@@ -207,28 +207,26 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 		return
 	}
 
-	if isWideRatio(colSpan, rowSpan, w, h) {
-		// Unified 2:1 reference box accounting for card padding so 2×1 and 4×2
-		// scale at exact 1:2 mathematical parity and NEVER truncate HH:MM or :SS.
-		sc := clockScale(w, h, 316, 152)
-		trackW := 96 * sc
-		trackH := max(float32(2.5), 4*sc)
+	if m.Wide {
+		// Unified 2:1 optical scale — single outer safe margin, zero inner double-padding.
+		sc := m.ScaleWide()
+		trackW := 102 * sc
+		trackH := max(float32(3), 4.5*sc)
 		ui.Row().
 			IgnoreInput(true).
 			Style(s.Of(
 				s.Width(s.Fill),
 				s.Height(s.Fill),
-				s.Padding(0, 4*sc),
 				s.Align(s.Center),
 				s.Justify(s.SpaceBetween),
 				s.Gap(8*sc),
 			)).
 			Children(func() {
 				ui.Row().
-					Style(s.Of(s.Align(s.End), s.Gap(6*sc), s.NoShrink(true))).
+					Style(s.Of(s.Align(s.End), s.Gap(5*sc), s.NoShrink(true))).
 					Children(func() {
 						ui.Text(hhmm).Style(s.Of(
-							s.FontSize(40*sc),
+							s.FontSize(46*sc),
 							s.FontWeight(s.Bold),
 							s.TextColor(t.TextPrimary),
 							s.SingleLine(true),
@@ -247,7 +245,7 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 								)).
 								Children(func() {
 									ui.Text(sec).Style(s.Of(
-										s.FontSize(12*sc),
+										s.FontSize(13*sc),
 										s.FontWeight(s.Semibold),
 										s.TextColor(t.TextSecondary),
 										s.SingleLine(true),
@@ -257,14 +255,14 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 					})
 
 				ui.Column().
-					Style(s.Of(s.Align(s.End), s.Justify(s.Center), s.Gap(4*sc), s.NoShrink(true))).
+					Style(s.Of(s.Align(s.End), s.Justify(s.Center), s.Gap(4*sc), s.MinWidth(0))).
 					Children(func() {
 						ui.Row().
-							Style(s.Of(s.Align(s.Center), s.Gap(5*sc))).
+							Style(s.Of(s.Align(s.Center), s.Gap(4.5*sc))).
 							Children(func() {
-								ui.Icon(iconClock).Style(s.Of(s.Size(12.5*sc), s.TextColor(t.TextMuted)))
+								ui.Icon(iconClock).Style(s.Of(s.Size(14*sc), s.TextColor(t.TextMuted)))
 								ui.Text(period).Style(s.Of(
-									s.FontSize(12.5*sc),
+									s.FontSize(14*sc),
 									s.FontWeight(s.Semibold),
 									s.TextColor(t.TextPrimary),
 									s.SingleLine(true),
@@ -272,7 +270,7 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 							})
 						if showDate {
 							ui.Text(dateLong).Style(s.Of(
-								s.FontSize(11*sc),
+								s.FontSize(12.5*sc),
 								s.TextColor(t.TextSecondary),
 								s.SingleLine(true),
 							))
@@ -301,10 +299,10 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 		return
 	}
 
-	// Square 1:1 layout (2×2, 3×3, 4×4...) scaled proportionally from 276×276.
-	sc := clockScale(w, h, 276, 276)
-	trackW := 152 * sc
-	trackH := max(float32(3), 4*sc)
+	// Square 1:1 layout (2×2, 3×3, 4×4...) using unified optical scale.
+	sc := m.ScaleSquare()
+	trackW := 162 * sc
+	trackH := max(float32(3), 4.5*sc)
 	ui.Column().
 		IgnoreInput(true).
 		Style(s.Of(
@@ -312,15 +310,15 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 			s.Height(s.Fill),
 			s.Align(s.Center),
 			s.Justify(s.Center),
-			s.Gap(8*sc),
+			s.Gap(9*sc),
 		)).
 		Children(func() {
 			ui.Row().
 				Style(s.Of(s.Align(s.Center), s.Gap(6*sc))).
 				Children(func() {
-					ui.Icon(iconClock).Style(s.Of(s.Size(14*sc), s.TextColor(t.TextMuted)))
+					ui.Icon(iconClock).Style(s.Of(s.Size(15.5*sc), s.TextColor(t.TextMuted)))
 					ui.Text(period).Style(s.Of(
-						s.FontSize(13.5*sc),
+						s.FontSize(15.5*sc),
 						s.FontWeight(s.Medium),
 						s.TextColor(t.TextSecondary),
 						s.SingleLine(true),
@@ -330,7 +328,7 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 				Style(s.Of(s.Align(s.End), s.Gap(7*sc))).
 				Children(func() {
 					ui.Text(hhmm).Style(s.Of(
-						s.FontSize(56*sc),
+						s.FontSize(64*sc),
 						s.FontWeight(s.Bold),
 						s.TextColor(t.TextPrimary),
 						s.SingleLine(true),
@@ -347,7 +345,7 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 							)).
 							Children(func() {
 								ui.Text(sec).Style(s.Of(
-									s.FontSize(13*sc),
+									s.FontSize(15*sc),
 									s.FontWeight(s.Semibold),
 									s.TextColor(t.TextSecondary),
 									s.SingleLine(true),
@@ -357,7 +355,7 @@ func (a *App) renderClockWidget(c *ui.Context, t tinadecui.Tokens, item grid.Sta
 				})
 			if showDate {
 				ui.Text(dateLong).Style(s.Of(
-					s.FontSize(13*sc),
+					s.FontSize(14.5*sc),
 					s.TextColor(t.TextMuted),
 					s.SingleLine(true),
 				))
@@ -560,7 +558,7 @@ func (a *App) renderAnalogClockWidget(c *ui.Context, t tinadecui.Tokens, item gr
 	case "light":
 		darkFace = false
 	}
-	w, h := effectiveClockBox(colSpan, rowSpan, cardW, cardH)
+	m := ComputeWidgetMetrics(colSpan, rowSpan, cardW, cardH)
 	_, weekNum := now.ISOWeek()
 	_, offSec := now.Zone()
 	tzStr := fmt.Sprintf("UTC%+d", offSec/3600)
@@ -568,28 +566,26 @@ func (a *App) renderAnalogClockWidget(c *ui.Context, t tinadecui.Tokens, item gr
 	if showDate {
 		dateChip = fmt.Sprintf("%s %d", weekdayCN(now.Weekday()), now.Day())
 	}
-	dateLong := fmt.Sprintf("%d 月 %d 日 · %s", int(now.Month()), now.Day(), weekdayCN(now.Weekday()))
+	dateLong := fmt.Sprintf("%d月%d日 · %s", int(now.Month()), now.Day(), weekdayCN(now.Weekday()))
 	hhmm := now.Format("15:04")
 	sec := now.Format("05")
 	period := periodCN(now.Hour())
 
-	if isWideRatio(colSpan, rowSpan, w, h) {
-		// Exact 2:1 scale parity between 2×1 and 4×2 with balanced inner margin.
-		sc := clockScale(w, h, 316, 152)
-		dialSize := min(h*0.76, 108*sc)
-		showRich := true // Same consistent content at every 2:1 scale.
+	if m.Wide {
+		// Unified 2:1 optical scale — balanced breathing margin, zero double-padding.
+		sc := m.ScaleWide()
+		dialSize := min(m.WideDialSize(), 112*sc)
 		ui.Row().
 			IgnoreInput(true).
 			Style(s.Of(
 				s.Width(s.Fill),
 				s.Height(s.Fill),
-				s.Padding(0, 8*sc),
 				s.Align(s.Center),
 				s.Justify(s.SpaceBetween),
 				s.Gap(10*sc),
 			)).
 			Children(func() {
-				a.renderAnalogDial(t, now, dialSize, darkFace, showRich && showNumerals, showSeconds, "")
+				a.renderAnalogDial(t, now, dialSize, darkFace, showNumerals, showSeconds, "")
 
 				ui.Column().
 					Style(s.Of(
@@ -597,11 +593,11 @@ func (a *App) renderAnalogClockWidget(c *ui.Context, t tinadecui.Tokens, item gr
 						s.Align(s.End),
 						s.Justify(s.Center),
 						s.Gap(3*sc),
-						s.NoShrink(true),
+						s.MinWidth(0),
 					)).
 					Children(func() {
 						ui.Text(period).Style(s.Of(
-							s.FontSize(11.5*sc),
+							s.FontSize(13*sc),
 							s.FontWeight(s.Semibold),
 							s.TextColor(t.TextMuted),
 							s.SingleLine(true),
@@ -610,7 +606,7 @@ func (a *App) renderAnalogClockWidget(c *ui.Context, t tinadecui.Tokens, item gr
 							Style(s.Of(s.Align(s.End), s.Gap(4*sc), s.NoShrink(true))).
 							Children(func() {
 								ui.Text(hhmm).Style(s.Of(
-									s.FontSize(34*sc),
+									s.FontSize(39*sc),
 									s.FontWeight(s.Bold),
 									s.TextColor(t.TextPrimary),
 									s.SingleLine(true),
@@ -618,54 +614,48 @@ func (a *App) renderAnalogClockWidget(c *ui.Context, t tinadecui.Tokens, item gr
 								))
 								if showSeconds {
 									ui.Text(sec).Style(s.Of(
-										s.FontSize(12.5*sc),
+										s.FontSize(14*sc),
 										s.FontWeight(s.Semibold),
 										s.TextColor(s.RGB(249, 115, 22)),
-										s.Margin(0, 0, 5*sc, 0),
+										s.Margin(0, 0, 5.5*sc, 0),
 										s.SingleLine(true),
 									))
 								}
 							})
 						if showDate {
 							ui.Text(dateLong).Style(s.Of(
-								s.FontSize(11*sc),
+								s.FontSize(12.5*sc),
 								s.TextColor(t.TextSecondary),
 								s.SingleLine(true),
 							))
 						}
-						if showRich {
-							ui.Row().
-								Style(s.Of(s.Gap(6*sc), s.Margin(2*sc, 0, 0, 0), s.Align(s.Center))).
-								Children(func() {
-									ui.Box().
-										Style(s.Of(
-											s.Padding(2*sc, 6*sc),
-											s.Radius(999),
-											s.Background(t.Raised),
-											s.BorderWidth(1),
-											s.BorderColor(t.BorderCard),
-										)).
-										Children(func() {
-											ui.Text(fmt.Sprintf("第 %d 周 · %s", weekNum, tzStr)).Style(s.Of(
-												s.FontSize(9.5*sc),
-												s.FontWeight(s.Medium),
-												s.TextColor(t.TextSecondary),
-												s.SingleLine(true),
-											))
-										})
-								})
-						}
+						ui.Row().
+							Style(s.Of(s.Gap(6*sc), s.Margin(2*sc, 0, 0, 0), s.Align(s.Center))).
+							Children(func() {
+								ui.Box().
+									Style(s.Of(
+										s.Padding(2*sc, 6.5*sc),
+										s.Radius(999),
+										s.Background(t.Raised),
+										s.BorderWidth(1),
+										s.BorderColor(t.BorderCard),
+									)).
+									Children(func() {
+										ui.Text(fmt.Sprintf("第 %d 周 · %s", weekNum, tzStr)).Style(s.Of(
+											s.FontSize(10.5*sc),
+											s.FontWeight(s.Medium),
+											s.TextColor(t.TextSecondary),
+											s.SingleLine(true),
+										))
+									})
+							})
 					})
 			})
 		return
 	}
 
-	// Square 1:1 hero analog dial (2×2, 3×3, 4×4...).
-	sc := clockScale(w, h, 286, 286)
-	dialSize := min(w, h) * 0.86
-	if dialSize > 256*sc {
-		dialSize = 256 * sc
-	}
+	// Square 1:1 hero analog dial (2×2, 3×3, 4×4...) at ~80.5% of outer card side.
+	dialSize := m.SquareDialSize()
 	ui.Box().
 		IgnoreInput(true).
 		Style(s.Of(
@@ -696,28 +686,28 @@ func (a *App) renderWorldClockWidget(c *ui.Context, t tinadecui.Tokens, item gri
 	if len(citiesAll) > 4 {
 		citiesAll = citiesAll[:4]
 	}
-	w, h := effectiveClockBox(colSpan, rowSpan, cardW, cardH)
+	m := ComputeWidgetMetrics(colSpan, rowSpan, cardW, cardH)
+	h := m.InnerH
 
-	if isWideRatio(colSpan, rowSpan, w, h) {
-		// Consistent 4-city analog-dial strip across all 2:1 scales (pure proportional scaling!).
-		sc := clockScale(w, h, 576, 276)
-		dialSize := min(92*sc, h*0.46)
+	if m.Wide {
+		// Consistent 4-city analog-dial strip across all 2:1 scales (zero double-padding).
+		sc := m.ScaleWideDetail()
+		dialSize := min(100*sc, h*0.48)
 		ui.Row().
 			IgnoreInput(true).
 			Style(s.Of(
 				s.Width(s.Fill),
 				s.Height(s.Fill),
-				s.Padding(6*sc, 8*sc),
 				s.Align(s.Center),
 				s.Justify(s.SpaceBetween),
-				s.Gap(8*sc),
+				s.Gap(6*sc),
 			)).
 			Children(func() {
 				for i, city := range citiesAll {
 					if i > 0 {
 						ui.Box().Style(s.Of(
 							s.Width(max(float32(0.75), 1)),
-							s.Height(h*0.64),
+							s.Height(h*0.70),
 							s.Shrink(0),
 							s.Background(t.BorderDefault.Alpha(0.45)),
 						))
@@ -729,7 +719,7 @@ func (a *App) renderWorldClockWidget(c *ui.Context, t tinadecui.Tokens, item gri
 							s.MinWidth(0),
 							s.Align(s.Center),
 							s.Justify(s.Center),
-							s.Gap(7*sc),
+							s.Gap(6.5*sc),
 						)).
 						Children(func() {
 							a.renderAnalogDial(t, ct, dialSize, !isDay, false, true, "")
@@ -740,26 +730,26 @@ func (a *App) renderWorldClockWidget(c *ui.Context, t tinadecui.Tokens, item gri
 										Style(s.Of(s.Align(s.Center), s.Gap(5*sc))).
 										Children(func() {
 											ui.Box().Style(s.Of(
-												s.Size(6*sc),
+												s.Size(6.5*sc),
 												s.Radius(999),
 												s.Background(dayNightDotColor(isDay)),
 											))
 											ui.Text(city.Name).Style(s.Of(
-												s.FontSize(14*sc),
+												s.FontSize(15.5*sc),
 												s.FontWeight(s.Semibold),
 												s.TextColor(t.TextPrimary),
 												s.SingleLine(true),
 											))
 										})
 									ui.Text(formatClockHHMM(ct, hour24)).Style(s.Of(
-										s.FontSize(22*sc),
+										s.FontSize(24*sc),
 										s.FontWeight(s.Bold),
 										s.TextColor(t.TextPrimary),
 										s.SingleLine(true),
 									))
 									if showOffset {
 										ui.Text(fmt.Sprintf("%s · %s", dayWord, offLbl)).Style(s.Of(
-											s.FontSize(10.5*sc),
+											s.FontSize(11.5*sc),
 											s.TextColor(t.TextMuted),
 											s.SingleLine(true),
 										))
@@ -772,13 +762,12 @@ func (a *App) renderWorldClockWidget(c *ui.Context, t tinadecui.Tokens, item gri
 	}
 
 	// Square 1:1 layout (2×2, 3×3, 4×4...): clean 4-city instrument table.
-	sc := clockScale(w, h, 276, 276)
+	sc := m.ScaleSquare()
 	ui.Column().
 		IgnoreInput(true).
 		Style(s.Of(
 			s.Width(s.Fill),
 			s.Height(s.Fill),
-			s.Padding(10*sc, 14*sc),
 			s.Justify(s.SpaceBetween),
 		)).
 		Children(func() {
@@ -808,12 +797,12 @@ func (a *App) renderWorldClockWidget(c *ui.Context, t tinadecui.Tokens, item gri
 									Style(s.Of(s.Align(s.Center), s.Gap(6*sc))).
 									Children(func() {
 										ui.Box().Style(s.Of(
-											s.Size(6.5*sc),
+											s.Size(7*sc),
 											s.Radius(999),
 											s.Background(dayNightDotColor(isDay)),
 										))
 										ui.Text(city.Name).Style(s.Of(
-											s.FontSize(14*sc),
+											s.FontSize(16*sc),
 											s.FontWeight(s.Semibold),
 											s.TextColor(t.TextPrimary),
 											s.SingleLine(true),
@@ -821,14 +810,14 @@ func (a *App) renderWorldClockWidget(c *ui.Context, t tinadecui.Tokens, item gri
 									})
 								if showOffset {
 									ui.Text(fmt.Sprintf("%s · %s", dayWord, offLbl)).Style(s.Of(
-										s.FontSize(10.5*sc),
+										s.FontSize(11.5*sc),
 										s.TextColor(t.TextMuted),
 										s.SingleLine(true),
 									))
 								}
 							})
 						ui.Text(formatClockHHMM(ct, hour24)).Style(s.Of(
-							s.FontSize(22*sc),
+							s.FontSize(24*sc),
 							s.FontWeight(s.Bold),
 							s.TextColor(t.TextPrimary),
 							s.SingleLine(true),

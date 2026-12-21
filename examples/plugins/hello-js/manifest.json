@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 1,
+  "id": "com.lanmountain.example.hello-js",
+  "name": "专注计数器 (JS)",
+  "version": "1.0.0",
+  "author": "阑山桌面",
+  "description": "基于 goja 沙盒的 JS 示例插件，演示 DSL 布局、动作回传与本地持久化存储",
+  "runtime": "js",
+  "entry": "main.js",
+  "permissions": ["storage"],
+  "widgets": [
+    {
+      "id": "focus_counter",
+      "name": "专注计数",
+      "category": "tools",
+      "summary": "记录每日专注次数，支持自定义目标与主题色",
+      "icon": "sparkles",
+      "proportional": false,
+      "variants": [
+        { "colSpan": 2, "rowSpan": 2, "label": "2×2", "description": "标准方形专注计数卡" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "卡片标题", "type": "text", "default": "今日专注" },
+        { "key": "goal", "label": "每日目标", "type": "number", "min": 1, "max": 20, "step": 1, "default": "6" },
+        { "key": "accent", "label": "进度主色", "type": "color", "default": "#3b82f6" }
+      ]
+    }
+  ]
+}

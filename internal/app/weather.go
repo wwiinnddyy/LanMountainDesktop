@@ -19,9 +19,11 @@ import (
 
 // PresetCity describes a selectable city for Weather and World Clock widgets.
 type PresetCity struct {
-	Name string
-	Lat  float64
-	Lon  float64
+	Name    string
+	Admin1  string
+	Country string
+	Lat     float64
+	Lon     float64
 }
 
 var presetWeatherCities = []PresetCity{
@@ -200,6 +202,18 @@ func fallbackWeatherSnapshot(city string, now time.Time) WeatherSnapshot {
 	}
 }
 
+func (a *App) peekWeatherSnapshot(city string, lat, lon float64, now time.Time) WeatherSnapshot {
+	key := weatherCacheKey(lat, lon)
+	weatherMu.RLock()
+	snap, ok := weatherCache[key]
+	weatherMu.RUnlock()
+	if ok {
+		snap.City = city
+		return snap
+	}
+	return fallbackWeatherSnapshot(city, now)
+}
+
 func (a *App) getWeatherSnapshot(city string, lat, lon float64, now time.Time) WeatherSnapshot {
 	key := weatherCacheKey(lat, lon)
 	weatherMu.RLock()
@@ -374,6 +388,8 @@ func searchWeatherCities(query string) ([]PresetCity, error) {
 	var payload struct {
 		Results []struct {
 			Name      string  `json:"name"`
+			Admin1    string  `json:"admin1"`
+			Country   string  `json:"country"`
 			Latitude  float64 `json:"latitude"`
 			Longitude float64 `json:"longitude"`
 		} `json:"results"`
@@ -383,7 +399,13 @@ func searchWeatherCities(query string) ([]PresetCity, error) {
 	}
 	out := make([]PresetCity, 0, len(payload.Results))
 	for _, r := range payload.Results {
-		out = append(out, PresetCity{Name: r.Name, Lat: r.Latitude, Lon: r.Longitude})
+		out = append(out, PresetCity{
+			Name:    r.Name,
+			Admin1:  r.Admin1,
+			Country: r.Country,
+			Lat:     r.Latitude,
+			Lon:     r.Longitude,
+		})
 	}
 	return out, nil
 }
@@ -395,18 +417,39 @@ func formatTemp(c float64, unit string) string {
 	return fmt.Sprintf("%.0f°", math.Round(c))
 }
 
+func (a *App) globalWeatherCoords() (city string, lat, lon float64) {
+	wc := a.State.Weather
+	city = wc.City
+	if city == "" {
+		city = "北京"
+	}
+	if wc.Lat != 0 || wc.Lon != 0 {
+		return city, wc.Lat, wc.Lon
+	}
+	for _, pc := range presetWeatherCities {
+		if pc.Name == city {
+			return pc.Name, pc.Lat, pc.Lon
+		}
+	}
+	return "北京", 39.9042, 116.4074
+}
+
 // renderWeatherWidget dispatches to the dedicated single-ratio weather widget
-// renderer so scaling ALWAYS keeps the exact same content & layout proportionally.
+// renderer using the unified global weather settings from State.Weather.
 func (a *App) renderWeatherWidget(c *ui.Context, t tinadecui.Tokens, item grid.StackItem, colSpan, rowSpan int, cardW, cardH float32) {
 	if a.weatherRevSig != nil {
 		_ = a.weatherRevSig.Get()
 	}
 	now := a.clockNow()
-	city, lat, lon := weatherCoordsForItem(item)
-	unit := item.ConfigString("unit", "C")
-	showDetails := item.ConfigBool("showDetails", true)
-	showFeels := item.ConfigBool("showFeelsLike", true)
-	showHourly := item.ConfigBool("showHourly", true)
+	city, lat, lon := a.globalWeatherCoords()
+	wc := a.State.Weather
+	unit := wc.Unit
+	if unit != "F" {
+		unit = "C"
+	}
+	showDetails := wc.ShowDetails
+	showFeels := wc.ShowFeelsLike
+	showHourly := wc.ShowHourly
 	snap := a.getWeatherSnapshot(city, lat, lon, now)
 	condLabel, condIcon, condTint := wmoInfo(snap.Code, snap.IsDay)
 	w, h := effectiveClockBox(colSpan, rowSpan, cardW, cardH)
@@ -428,26 +471,26 @@ func (a *App) renderWeatherWidget(c *ui.Context, t tinadecui.Tokens, item grid.S
 	}
 }
 
-// renderWeatherCompactFace renders 「实时天气」 (locked 2:1, scales identically 2×1 ↔ 4×2 ↔ 6×3).
+// renderWeatherCompactFace renders 「实时天气」 (locked 2:1, single outer margin).
 func (a *App) renderWeatherCompactFace(t tinadecui.Tokens, snap WeatherSnapshot, condLabel string, condIcon *ui.SVG, condTint s.Color, unit string, w, h float32) {
-	sc := clockScale(w, h, 300, 142)
+	m := ComputeWidgetMetrics(2, 1, w, h)
+	sc := m.ScaleWide()
 	ui.Row().
 		IgnoreInput(true).
 		Style(s.Of(
 			s.Width(s.Fill),
 			s.Height(s.Fill),
-			s.Padding(0, 10*sc),
 			s.Align(s.Center),
 			s.Justify(s.SpaceBetween),
-			s.Gap(10*sc),
+			s.Gap(8*sc),
 		)).
 		Children(func() {
 			ui.Row().
-				Style(s.Of(s.Align(s.Center), s.Gap(10*sc), s.NoShrink(true))).
+				Style(s.Of(s.Align(s.Center), s.Gap(8*sc), s.NoShrink(true))).
 				Children(func() {
-					ui.Icon(condIcon).Style(s.Of(s.Size(38*sc), s.TextColor(condTint)))
+					ui.Icon(condIcon).Style(s.Of(s.Size(44*sc), s.TextColor(condTint)))
 					ui.Text(formatTemp(snap.TempC, unit)).Style(s.Of(
-						s.FontSize(42*sc),
+						s.FontSize(50*sc),
 						s.FontWeight(s.Bold),
 						s.TextColor(t.TextPrimary),
 						s.SingleLine(true),
@@ -456,21 +499,21 @@ func (a *App) renderWeatherCompactFace(t tinadecui.Tokens, snap WeatherSnapshot,
 				})
 
 			ui.Column().
-				Style(s.Of(s.Align(s.End), s.Justify(s.Center), s.Gap(3*sc), s.NoShrink(true))).
+				Style(s.Of(s.Align(s.End), s.Justify(s.Center), s.Gap(3*sc), s.MinWidth(0))).
 				Children(func() {
 					ui.Text(snap.City).Style(s.Of(
-						s.FontSize(15*sc),
+						s.FontSize(17.5*sc),
 						s.FontWeight(s.Semibold),
 						s.TextColor(t.TextPrimary),
 						s.SingleLine(true),
 					))
 					ui.Text(condLabel).Style(s.Of(
-						s.FontSize(12*sc),
+						s.FontSize(13.5*sc),
 						s.TextColor(t.TextSecondary),
 						s.SingleLine(true),
 					))
 					ui.Text(fmt.Sprintf("%s / %s", formatTemp(snap.MaxC, unit), formatTemp(snap.MinC, unit))).Style(s.Of(
-						s.FontSize(11*sc),
+						s.FontSize(12.5*sc),
 						s.TextColor(t.TextMuted),
 						s.SingleLine(true),
 					))
@@ -478,15 +521,15 @@ func (a *App) renderWeatherCompactFace(t tinadecui.Tokens, snap WeatherSnapshot,
 		})
 }
 
-// renderWeatherSquareFace renders 「今日天气」 (locked 1:1, scales identically 2×2 ↔ 3×3 ↔ 4×4).
+// renderWeatherSquareFace renders 「今日天气」 (locked 1:1, single outer margin).
 func (a *App) renderWeatherSquareFace(t tinadecui.Tokens, snap WeatherSnapshot, condLabel string, condIcon *ui.SVG, condTint s.Color, unit string, showDetails, showHourly bool, w, h float32) {
-	sc := clockScale(w, h, 286, 286)
+	m := ComputeWidgetMetrics(2, 2, w, h)
+	sc := m.ScaleSquare()
 	ui.Column().
 		IgnoreInput(true).
 		Style(s.Of(
 			s.Width(s.Fill),
 			s.Height(s.Fill),
-			s.Padding(12*sc, 14*sc),
 			s.Justify(s.SpaceBetween),
 		)).
 		Children(func() {
@@ -494,32 +537,32 @@ func (a *App) renderWeatherSquareFace(t tinadecui.Tokens, snap WeatherSnapshot, 
 				Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween))).
 				Children(func() {
 					ui.Text(snap.City).Style(s.Of(
-						s.FontSize(17*sc),
+						s.FontSize(20*sc),
 						s.FontWeight(s.Semibold),
 						s.TextColor(t.TextPrimary),
 						s.SingleLine(true),
 					))
-					ui.Icon(condIcon).Style(s.Of(s.Size(28*sc), s.TextColor(condTint)))
+					ui.Icon(condIcon).Style(s.Of(s.Size(32*sc), s.TextColor(condTint)))
 				})
 
 			ui.Column().
 				Style(s.Of(s.Gap(2*sc))).
 				Children(func() {
 					ui.Text(formatTemp(snap.TempC, unit)).Style(s.Of(
-						s.FontSize(54*sc),
+						s.FontSize(60*sc),
 						s.FontWeight(s.Bold),
 						s.TextColor(t.TextPrimary),
 						s.SingleLine(true),
 					))
 					ui.Row().Style(s.Of(s.Gap(8*sc), s.Align(s.Center))).Children(func() {
 						ui.Text(condLabel).Style(s.Of(
-							s.FontSize(13.5*sc),
+							s.FontSize(15*sc),
 							s.FontWeight(s.Medium),
 							s.TextColor(t.TextSecondary),
 							s.SingleLine(true),
 						))
 						ui.Text(fmt.Sprintf("%s / %s", formatTemp(snap.MaxC, unit), formatTemp(snap.MinC, unit))).Style(s.Of(
-							s.FontSize(12.5*sc),
+							s.FontSize(13.5*sc),
 							s.TextColor(t.TextMuted),
 							s.SingleLine(true),
 						))
@@ -534,66 +577,66 @@ func (a *App) renderWeatherSquareFace(t tinadecui.Tokens, snap WeatherSnapshot, 
 						for i := 0; i < limit; i++ {
 							hp := snap.Hourly[i]
 							_, hIcon, hTint := wmoInfo(hp.Code, snap.IsDay)
-							ui.Column().Style(s.Of(s.Align(s.Center), s.Gap(2*sc))).Children(func() {
-								ui.Text(hp.Label).Style(s.Of(s.FontSize(9.5*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
-								ui.Icon(hIcon).Style(s.Of(s.Size(15*sc), s.TextColor(hTint)))
-								ui.Text(formatTemp(hp.TempC, unit)).Style(s.Of(s.FontSize(11*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
+							ui.Column().Style(s.Of(s.Align(s.Center), s.Gap(2.5*sc))).Children(func() {
+								ui.Text(hp.Label).Style(s.Of(s.FontSize(11*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
+								ui.Icon(hIcon).Style(s.Of(s.Size(18*sc), s.TextColor(hTint)))
+								ui.Text(formatTemp(hp.TempC, unit)).Style(s.Of(s.FontSize(12.5*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
 							})
 						}
 					})
 			}
 			if showDetails {
-				ui.Row().Style(s.Of(s.Gap(10*sc), s.Align(s.Center))).Children(func() {
-					ui.Row().Style(s.Of(s.Gap(3*sc), s.Align(s.Center))).Children(func() {
-						ui.Icon(iconDroplets).Style(s.Of(s.Size(11.5*sc), s.TextColor(s.RGB(56, 189, 248))))
-						ui.Text(fmt.Sprintf("%d%%", snap.Humidity)).Style(s.Of(s.FontSize(10.5*sc), s.TextColor(t.TextSecondary)))
+				ui.Row().Style(s.Of(s.Gap(11*sc), s.Align(s.Center))).Children(func() {
+					ui.Row().Style(s.Of(s.Gap(3.5*sc), s.Align(s.Center))).Children(func() {
+						ui.Icon(iconDroplets).Style(s.Of(s.Size(12.5*sc), s.TextColor(s.RGB(56, 189, 248))))
+						ui.Text(fmt.Sprintf("%d%%", snap.Humidity)).Style(s.Of(s.FontSize(11.5*sc), s.TextColor(t.TextSecondary)))
 					})
-					ui.Row().Style(s.Of(s.Gap(3*sc), s.Align(s.Center))).Children(func() {
-						ui.Icon(iconWind).Style(s.Of(s.Size(11.5*sc), s.TextColor(t.TextMuted)))
-						ui.Text(fmt.Sprintf("%.0f km/h", snap.WindKMH)).Style(s.Of(s.FontSize(10.5*sc), s.TextColor(t.TextSecondary)))
+					ui.Row().Style(s.Of(s.Gap(3.5*sc), s.Align(s.Center))).Children(func() {
+						ui.Icon(iconWind).Style(s.Of(s.Size(12.5*sc), s.TextColor(t.TextMuted)))
+						ui.Text(fmt.Sprintf("%.0f km/h", snap.WindKMH)).Style(s.Of(s.FontSize(11.5*sc), s.TextColor(t.TextSecondary)))
 					})
 				})
 			}
 		})
 }
 
-// renderWeatherHourlyFace renders 「逐小时预报」 (locked 2:1, scales identically 4×2 ↔ 2×1).
+// renderWeatherHourlyFace renders 「逐小时预报」 (locked 2:1, single outer margin).
 func (a *App) renderWeatherHourlyFace(t tinadecui.Tokens, snap WeatherSnapshot, condLabel string, condIcon *ui.SVG, condTint s.Color, unit string, w, h float32) {
-	sc := clockScale(w, h, 596, 286)
+	m := ComputeWidgetMetrics(4, 2, w, h)
+	sc := m.ScaleWideDetail()
 	ui.Column().
 		IgnoreInput(true).
 		Style(s.Of(
 			s.Width(s.Fill),
 			s.Height(s.Fill),
-			s.Padding(14*sc, 20*sc),
 			s.Justify(s.Start),
-			s.Gap(14*sc),
+			s.Gap(10*sc),
 		)).
 		Children(func() {
 			// Top summary strip.
 			ui.Row().
 				Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween))).
 				Children(func() {
-					ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(12*sc))).Children(func() {
-						ui.Icon(condIcon).Style(s.Of(s.Size(36*sc), s.TextColor(condTint)))
+					ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(10*sc))).Children(func() {
+						ui.Icon(condIcon).Style(s.Of(s.Size(39*sc), s.TextColor(condTint)))
 						ui.Text(formatTemp(snap.TempC, unit)).Style(s.Of(
-							s.FontSize(40*sc),
+							s.FontSize(43*sc),
 							s.FontWeight(s.Bold),
 							s.TextColor(t.TextPrimary),
 							s.SingleLine(true),
 						))
-						ui.Column().Style(s.Of(s.Gap(2*sc))).Children(func() {
-							ui.Text(snap.City).Style(s.Of(s.FontSize(17*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
-							ui.Text(fmt.Sprintf("%s · %s / %s", condLabel, formatTemp(snap.MaxC, unit), formatTemp(snap.MinC, unit))).Style(s.Of(s.FontSize(12*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
+						ui.Column().Style(s.Of(s.Gap(1*sc))).Children(func() {
+							ui.Text(snap.City).Style(s.Of(s.FontSize(18.5*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
+							ui.Text(fmt.Sprintf("%s · %s / %s", condLabel, formatTemp(snap.MaxC, unit), formatTemp(snap.MinC, unit))).Style(s.Of(s.FontSize(13*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
 						})
 					})
-					ui.Text("未来温度趋势").Style(s.Of(s.FontSize(12*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
+					ui.Text("未来温度趋势").Style(s.Of(s.FontSize(13*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
 				})
 
 			// Subtle divider.
 			ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(max(float32(0.75), 1)), s.Background(t.BorderDefault.Alpha(0.35))))
 
-			// Hourly columns with relative temperature bar indicators.
+			// Hourly columns with balanced relative temperature bars.
 			if len(snap.Hourly) > 0 {
 				minT, maxT := snap.Hourly[0].TempC, snap.Hourly[0].TempC
 				for _, hp := range snap.Hourly {
@@ -609,24 +652,24 @@ func (a *App) renderWeatherHourlyFace(t tinadecui.Tokens, snap WeatherSnapshot, 
 					span = 1
 				}
 				ui.Row().
-					Style(s.Of(s.Width(s.Fill), s.Grow(1), s.Align(s.End), s.Justify(s.SpaceBetween), s.Gap(10*sc))).
+					Style(s.Of(s.Width(s.Fill), s.Grow(1), s.Align(s.End), s.Justify(s.SpaceBetween), s.Gap(8*sc))).
 					Children(func() {
 						for _, hp := range snap.Hourly {
 							_, hIcon, hTint := wmoInfo(hp.Code, snap.IsDay)
 							frac := float32((hp.TempC - minT) / span)
-							barH := (26 + 68*frac) * sc
+							barH := (26 + 58*frac) * sc
 							ui.Column().
-								Style(s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.End), s.Gap(6*sc))).
+								Style(s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.End), s.Gap(5*sc))).
 								Children(func() {
-									ui.Text(formatTemp(hp.TempC, unit)).Style(s.Of(s.FontSize(14*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
+									ui.Text(formatTemp(hp.TempC, unit)).Style(s.Of(s.FontSize(15*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
 									ui.Box().Style(s.Of(
-										s.Width(18*sc),
+										s.Width(20*sc),
 										s.Height(barH),
 										s.Radius(999),
-										s.Background(hTint.Alpha(0.75)),
+										s.Background(hTint.Alpha(0.78)),
 									))
-									ui.Icon(hIcon).Style(s.Of(s.Size(20*sc), s.TextColor(hTint)))
-									ui.Text(hp.Label).Style(s.Of(s.FontSize(11*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
+									ui.Icon(hIcon).Style(s.Of(s.Size(21*sc), s.TextColor(hTint)))
+									ui.Text(hp.Label).Style(s.Of(s.FontSize(12*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
 								})
 						}
 					})
@@ -634,55 +677,55 @@ func (a *App) renderWeatherHourlyFace(t tinadecui.Tokens, snap WeatherSnapshot, 
 		})
 }
 
-// renderWeatherForecastFace renders 「多日预报」 (locked 2:1, scales identically 4×2 ↔ 2×1).
+// renderWeatherForecastFace renders 「多日预报」 (locked 2:1, single outer margin).
 func (a *App) renderWeatherForecastFace(t tinadecui.Tokens, snap WeatherSnapshot, condLabel string, condIcon *ui.SVG, condTint s.Color, unit string, showDetails, showFeels bool, w, h float32) {
-	sc := clockScale(w, h, 596, 286)
+	m := ComputeWidgetMetrics(4, 2, w, h)
+	sc := m.ScaleWideDetail()
 	ui.Row().
 		IgnoreInput(true).
 		Style(s.Of(
 			s.Width(s.Fill),
 			s.Height(s.Fill),
-			s.Padding(6*sc, 14*sc),
 			s.Align(s.Center),
 			s.Justify(s.SpaceBetween),
-			s.Gap(18*sc),
+			s.Gap(16*sc),
 		)).
 		Children(func() {
 			// Left current summary column.
 			ui.Column().
-				Style(s.Of(s.Width(214*sc), s.Shrink(0), s.Height(s.Fill), s.Padding(12*sc, 0), s.Justify(s.SpaceBetween))).
+				Style(s.Of(s.Width(196*sc), s.Shrink(0), s.Height(s.Fill), s.Padding(4*sc, 0), s.Justify(s.SpaceBetween))).
 				Children(func() {
 					ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(8*sc))).Children(func() {
-						ui.Text(snap.City).Style(s.Of(s.FontSize(20*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
-						ui.Text(condLabel).Style(s.Of(s.FontSize(13*sc), s.TextColor(t.TextSecondary), s.SingleLine(true)))
+						ui.Text(snap.City).Style(s.Of(s.FontSize(21.5*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
+						ui.Text(condLabel).Style(s.Of(s.FontSize(14*sc), s.TextColor(t.TextSecondary), s.SingleLine(true)))
 					})
-					ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(14*sc))).Children(func() {
+					ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(12*sc))).Children(func() {
 						ui.Icon(condIcon).Style(s.Of(s.Size(52*sc), s.TextColor(condTint)))
 						ui.Column().Style(s.Of(s.Gap(2*sc))).Children(func() {
-							ui.Text(formatTemp(snap.TempC, unit)).Style(s.Of(s.FontSize(52*sc), s.FontWeight(s.Bold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
-							ui.Text(fmt.Sprintf("%s / %s", formatTemp(snap.MaxC, unit), formatTemp(snap.MinC, unit))).Style(s.Of(s.FontSize(12.5*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
+							ui.Text(formatTemp(snap.TempC, unit)).Style(s.Of(s.FontSize(55*sc), s.FontWeight(s.Bold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
+							ui.Text(fmt.Sprintf("%s / %s", formatTemp(snap.MaxC, unit), formatTemp(snap.MinC, unit))).Style(s.Of(s.FontSize(13.5*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
 						})
 					})
 					if showDetails || showFeels {
-						ui.Row().Style(s.Of(s.Gap(10*sc), s.Align(s.Center))).Children(func() {
+						ui.Row().Style(s.Of(s.Gap(9*sc), s.Align(s.Center))).Children(func() {
 							if showFeels {
-								ui.Text("体感 "+formatTemp(snap.FeelsC, unit)).Style(s.Of(s.FontSize(11.5*sc), s.TextColor(t.TextSecondary), s.SingleLine(true)))
+								ui.Text("体感 "+formatTemp(snap.FeelsC, unit)).Style(s.Of(s.FontSize(12*sc), s.TextColor(t.TextSecondary), s.SingleLine(true)))
 							}
 							if showDetails {
 								ui.Row().Style(s.Of(s.Gap(3*sc), s.Align(s.Center))).Children(func() {
-									ui.Icon(iconDroplets).Style(s.Of(s.Size(12*sc), s.TextColor(s.RGB(56, 189, 248))))
-									ui.Text(fmt.Sprintf("%d%%", snap.Humidity)).Style(s.Of(s.FontSize(11.5*sc), s.TextColor(t.TextSecondary)))
+									ui.Icon(iconDroplets).Style(s.Of(s.Size(12.5*sc), s.TextColor(s.RGB(56, 189, 248))))
+									ui.Text(fmt.Sprintf("%d%%", snap.Humidity)).Style(s.Of(s.FontSize(12*sc), s.TextColor(t.TextSecondary)))
 								})
 								ui.Row().Style(s.Of(s.Gap(3*sc), s.Align(s.Center))).Children(func() {
-									ui.Icon(iconWind).Style(s.Of(s.Size(12*sc), s.TextColor(t.TextMuted)))
-									ui.Text(fmt.Sprintf("%.0f km/h", snap.WindKMH)).Style(s.Of(s.FontSize(11.5*sc), s.TextColor(t.TextSecondary), s.SingleLine(true)))
+									ui.Icon(iconWind).Style(s.Of(s.Size(12.5*sc), s.TextColor(t.TextMuted)))
+									ui.Text(fmt.Sprintf("%.0f km/h", snap.WindKMH)).Style(s.Of(s.FontSize(12*sc), s.TextColor(t.TextSecondary), s.SingleLine(true)))
 								})
 							}
 						})
 					}
 				})
 
-			ui.Box().Style(s.Of(s.Width(max(float32(0.75), 1)), s.Height(h*0.72), s.Shrink(0), s.Background(t.BorderDefault.Alpha(0.45))))
+			ui.Box().Style(s.Of(s.Width(max(float32(0.75), 1)), s.Height(h*0.76), s.Shrink(0), s.Background(t.BorderDefault.Alpha(0.45))))
 
 			// Right 3-day forecast bars.
 			if len(snap.Daily) > 0 {
@@ -700,11 +743,11 @@ func (a *App) renderWeatherForecastFace(t tinadecui.Tokens, snap WeatherSnapshot
 					span = 1
 				}
 				ui.Column().
-					Style(s.Of(s.Grow(1), s.Justify(s.Center), s.Gap(16*sc))).
+					Style(s.Of(s.Grow(1), s.Justify(s.Center), s.Gap(17*sc))).
 					Children(func() {
 						for _, dp := range snap.Daily {
 							_, dIcon, dTint := wmoInfo(dp.Code, true)
-							trackW := 118 * sc
+							trackW := 112 * sc
 							startF := float32((dp.MinC - minAll) / span)
 							widthF := float32((dp.MaxC - dp.MinC) / span)
 							if widthF < 0.16 {
@@ -714,25 +757,25 @@ func (a *App) renderWeatherForecastFace(t tinadecui.Tokens, snap WeatherSnapshot
 								startF = 1 - widthF
 							}
 							ui.Row().
-								Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8*sc))).
+								Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(7*sc))).
 								Children(func() {
-									ui.Text(dp.Label).Style(s.Of(s.Width(36*sc), s.FontSize(14*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextSecondary), s.SingleLine(true)))
-									ui.Icon(dIcon).Style(s.Of(s.Size(22*sc), s.TextColor(dTint), s.NoShrink(true)))
-									ui.Text(formatTemp(dp.MinC, unit)).Style(s.Of(s.Width(30*sc), s.FontSize(13*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
+									ui.Text(dp.Label).Style(s.Of(s.Width(37*sc), s.FontSize(15*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextSecondary), s.SingleLine(true)))
+									ui.Icon(dIcon).Style(s.Of(s.Size(23.5*sc), s.TextColor(dTint), s.NoShrink(true)))
+									ui.Text(formatTemp(dp.MinC, unit)).Style(s.Of(s.Width(32*sc), s.FontSize(14*sc), s.TextColor(t.TextMuted), s.SingleLine(true)))
 									ui.Box().
-										Style(s.Of(s.Width(trackW), s.Height(7*sc), s.Radius(999), s.Background(t.Raised), s.NoShrink(true))).
+										Style(s.Of(s.Width(trackW), s.Height(7.5*sc), s.Radius(999), s.Background(t.Raised), s.NoShrink(true))).
 										Children(func() {
 											ui.Box().Style(s.Of(
 												s.Position(s.Absolute),
 												s.Left(trackW*startF),
 												s.Top(0),
 												s.Width(trackW*widthF),
-												s.Height(7*sc),
+												s.Height(7.5*sc),
 												s.Radius(999),
 												s.Background(s.RGB(251, 146, 60)),
 											))
 										})
-									ui.Text(formatTemp(dp.MaxC, unit)).Style(s.Of(s.Width(30*sc), s.FontSize(13*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
+									ui.Text(formatTemp(dp.MaxC, unit)).Style(s.Of(s.Width(32*sc), s.FontSize(14*sc), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
 								})
 						}
 					})

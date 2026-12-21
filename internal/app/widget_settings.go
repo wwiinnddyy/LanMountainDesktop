@@ -67,22 +67,20 @@ func (a *App) bumpWidgetSettings() {
 }
 
 func (a *App) updateWidgetItemConfig(slotID string, fn func(*grid.StackItem)) {
-	idx := -1
-	for i := range a.State.Slots {
-		if a.State.Slots[i].ID == slotID {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
+	list, idx, _ := a.State.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 {
 		return
 	}
-	a.State.Slots[idx].EnsureItems()
-	ai := a.State.Slots[idx].ClampedActiveIndex()
-	fn(&a.State.Slots[idx].Items[ai])
+	slots := *list
+	slots[idx].EnsureItems()
+	ai := slots[idx].ClampedActiveIndex()
+	fn(&slots[idx].Items[ai])
 	a.State.SaveLayout()
+	// Only notify THIS slot and the standalone Widget Settings window — never
+	// broadcast global slotsRevSig, so unrelated widgets, status bar, and Dock
+	// stay completely untouched and never replay animations.
+	a.bumpSlotConfig(slotID)
 	a.bumpWidgetSettings()
-	a.slotsRevSig.Set(a.slotsRevSig.Peek() + 1)
 }
 
 func (a *App) runWeatherCitySearch(query string) {
@@ -93,6 +91,7 @@ func (a *App) runWeatherCitySearch(query string) {
 	a.weatherSearching = true
 	a.weatherSearchErr = ""
 	a.weatherSearchResults = nil
+	a.bumpSettings()
 	a.bumpWidgetSettings()
 
 	go func() {
@@ -112,6 +111,7 @@ func (a *App) runWeatherCitySearch(query string) {
 				a.weatherSearchErr = ""
 				a.weatherSearchResults = res
 			}
+			a.bumpSettings()
 			a.bumpWidgetSettings()
 		})
 	}()
@@ -178,23 +178,24 @@ func (a *App) WidgetSettingsView() {
 			panelBG = t.Panel.Alpha(0.68)
 		}
 
+		topH := max(float32(48), tb.Height)
 		ui.Column().
 			Style(s.Of(
 				s.Width(s.Fill),
 				s.Height(s.Fill),
-				s.Padding(10),
-				s.Gap(10),
+				s.Padding(0, 10, 10, 10),
+				s.Gap(6),
 				s.Background(rootBG),
 			)).
 			Children(func() {
-				// Single crisp draggable header bar.
+				// Single crisp draggable titlebar row aligned flush with OS window controls.
 				header := ui.Row().
 					DragWindow().
 					Style(s.Of(
 						s.Width(s.Fill),
-						s.Height(40),
+						s.Height(topH),
 						s.Shrink(0),
-						s.Padding(0, tb.Right+10, 0, tb.Left+8),
+						s.Padding(4, tb.Right+12, 2, tb.Left+10),
 						s.Align(s.Center),
 						s.Justify(s.SpaceBetween),
 					))
@@ -212,7 +213,7 @@ func (a *App) WidgetSettingsView() {
 						icon := tinadecui.IconSettings
 						if sl, ok := a.State.SlotByID(a.widgetSettingsSlotID); ok {
 							it := sl.ActiveItem()
-							if spec, found := WidgetSpecByKind(it.Kind); found {
+							if spec, found := a.widgetRegistry().SpecByKind(it.Kind); found {
 								title = spec.Name
 								icon = spec.Icon
 							} else if it.Label != "" {
@@ -258,7 +259,8 @@ func (a *App) WidgetSettingsView() {
 						return "missing"
 					}
 					it := sl.ActiveItem()
-					return fmt.Sprintf("%s|%s|%d|%d|%v|%d|%s", sl.ID, it.ID, sl.ColSpan, sl.RowSpan, a.weatherSearching, len(a.weatherSearchResults), a.weatherSearchErr)
+					_, registered := a.widgetRegistry().Lookup(it.Kind)
+					return fmt.Sprintf("%s|%s|%d|%d|%v|%d|%s|%v", sl.ID, it.ID, sl.ColSpan, sl.RowSpan, a.weatherSearching, len(a.weatherSearchResults), a.weatherSearchErr, registered)
 				}, func(key string) {
 					if key == "missing" {
 						ui.Column().
@@ -283,42 +285,40 @@ func (a *App) WidgetSettingsView() {
 							s.Gap(12),
 						)).
 						Children(func() {
-							// LEFT STAGE: Live preview + size presets + remove button.
-							leftPane := ui.Column().
+							// LEFT COLUMN: open canvas (single preview card + presets + hairline remove row — zero nested cages).
+							ui.Column().
 								Style(s.Of(
-									s.Width(356),
+									s.Width(348),
 									s.Height(s.Fill),
 									s.Shrink(0),
-									s.Padding(16),
-									s.Gap(14),
-									s.Radius(tinadecui.RadiusIsland+2),
-									s.Background(panelBG),
-									s.BorderWidth(1),
-									s.BorderColor(t.BorderCard),
+									s.Padding(6, 4, 6, 4),
+									s.Gap(16),
 									s.Justify(s.SpaceBetween),
-								))
-							tinadecui.ApplySurfaceMaterial(leftPane, t, tinadecui.SurfaceFloating)
-							leftPane.Children(func() {
-								ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(14), s.Grow(1))).Children(func() {
-									// Live preview stage
-									prevW, prevH := float32(284), float32(142)
-									if sl.ColSpan == sl.RowSpan {
-										prevW, prevH = 206, 206
-									} else if sl.ColSpan >= 4 {
-										prevW, prevH = 316, 158
-									}
-									ui.Box().
-										Style(s.Of(
-											s.Width(s.Fill),
-											s.Height(252),
-											s.Radius(tinadecui.RadiusIsland),
-											s.Background(t.Raised.Alpha(0.55)),
-											s.BorderWidth(1),
-											s.BorderColor(t.BorderDefault.Alpha(0.45)),
-											s.Align(s.Center),
-											s.Justify(s.Center),
-										)).
-										Children(func() {
+									s.Enter(s.Of(s.Opacity(0), s.Y(10))),
+									ui.Animate(&settingsPageTransition),
+								)).
+								Children(func() {
+									ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(16), s.Grow(1))).Children(func() {
+										// Live preview stage (single elevation layer!)
+										prevW, prevH := float32(284), float32(142)
+										if sl.ColSpan == sl.RowSpan {
+											prevW, prevH = 206, 206
+										} else if sl.ColSpan >= 4 {
+											prevW, prevH = 312, 156
+										}
+										stage := ui.Box().
+											Style(s.Of(
+												s.Width(s.Fill),
+												s.Height(248),
+												s.Radius(tinadecui.RadiusIsland+2),
+												s.Background(panelBG),
+												s.BorderWidth(1),
+												s.BorderColor(t.BorderCard),
+												s.Align(s.Center),
+												s.Justify(s.Center),
+											))
+										tinadecui.ApplySurfaceMaterial(stage, t, tinadecui.SurfaceFloating)
+										stage.Children(func() {
 											card := ui.Box().
 												Style(s.Of(
 													s.Width(prevW),
@@ -327,78 +327,81 @@ func (a *App) WidgetSettingsView() {
 													s.Background(t.Panel),
 													s.BorderWidth(1),
 													s.BorderColor(t.BorderCard),
+													s.Shadow(s.BoxShadow{Y: 8, Blur: 22, Color: s.RGBA(0, 0, 0, 0.22)}),
 													s.Align(s.Center),
 													s.Justify(s.Center),
 													s.Overflow(s.Clip),
+													ui.Animate(&slotSettleTransition),
 												))
 											tinadecui.ApplySurfaceMaterial(card, t, tinadecui.SurfaceCard)
 											card.Children(func() {
-												a.renderWidgetFace(c, t, item, sl.ColSpan, sl.RowSpan, prevW, prevH)
+												slotID := sl.ID
+												ui.DynamicOn(func() int {
+													return a.slotConfigSig(slotID).Get()
+												}, func(int) {
+													if cur, ok := a.State.SlotByID(slotID); ok {
+														a.renderWidgetFace(c, t, cur.ActiveItem(), cur.ColSpan, cur.RowSpan, prevW, prevH)
+													}
+												})
 											})
 										})
 
-									// Size selector block integrated directly under the preview.
-									a.renderWidgetSizeSettings(c, t, sl)
+										// Size selector block integrated directly on the open canvas.
+										a.renderWidgetSizeSettings(c, t, sl)
+									})
+
+									// Clean hairline-separated remove row (no box-inside-box red cage).
+									ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
+										ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(1), s.Background(t.BorderDefault.Alpha(0.35))))
+										ui.Row().
+											Style(s.Of(
+												s.Width(s.Fill),
+												s.Padding(2, 4),
+												s.Align(s.Center),
+												s.Justify(s.SpaceBetween),
+											)).
+											Children(func() {
+												ui.Text("移除该组件").Style(s.Of(s.FontSize(t.Type.Compact), s.TextColor(t.TextSecondary)))
+												tinadecui.ButtonWith(c, "删除", tinadecui.ButtonOptions{
+													Variant: tinadecui.ButtonDanger,
+													Size:    tinadecui.SizeSM,
+													Icon:    tinadecui.IconTrash,
+													OnClick: func() {
+														a.State.RemoveSlot(sl.ID)
+														a.syncAll()
+														if a.widgetSettingsWin != nil && !a.widgetSettingsWin.IsDestroyed() {
+															a.widgetSettingsWin.Close()
+														}
+													},
+												})
+											})
+									})
 								})
 
-								// Quiet separated remove button pinned at bottom of left column.
-								ui.Row().
-									Style(s.Of(
-										s.Width(s.Fill),
-										s.Padding(10, 12),
-										s.Radius(tinadecui.RadiusControlMD+2),
-										s.Background(t.Danger.Alpha(0.08)),
-										s.BorderWidth(1),
-										s.BorderColor(t.Danger.Alpha(0.20)),
-										s.Align(s.Center),
-										s.Justify(s.SpaceBetween),
-									)).
-									Children(func() {
-										ui.Text("移除组件").Style(s.Of(s.FontSize(t.Type.Compact), s.TextColor(t.Danger)))
-										tinadecui.ButtonWith(c, "删除", tinadecui.ButtonOptions{
-											Variant: tinadecui.ButtonDanger,
-											Size:    tinadecui.SizeSM,
-											Icon:    tinadecui.IconTrash,
-											OnClick: func() {
-												a.State.RemoveSlot(sl.ID)
-												a.syncAll()
-												if a.widgetSettingsWin != nil && !a.widgetSettingsWin.IsDestroyed() {
-													a.widgetSettingsWin.Close()
-												}
-											},
-										})
-									})
-							})
-
-							// RIGHT PANE: Dedicated scrollable parameters for this widget only.
+							// RIGHT COLUMN: open scrollable canvas with single-layer rounded setting cards.
 							rightPane := ui.Box().
 								Style(s.Of(
 									s.Grow(1),
 									s.Height(s.Fill),
 									s.MinWidth(0),
-									s.Radius(tinadecui.RadiusIsland+2),
-									s.Background(panelBG),
-									s.BorderWidth(1),
-									s.BorderColor(t.BorderCard),
 									s.Overflow(s.Clip),
 								))
-							tinadecui.ApplySurfaceMaterial(rightPane, t, tinadecui.SurfaceFloating)
 							rightPane.Children(func() {
 								ui.ScrollView().
 									Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).
 									Children(func() {
 										ui.Column().
-											Style(s.Of(s.Width(s.Fill), s.Padding(16, 18, 22, 18), s.Gap(14))).
+											Style(s.Of(s.Width(s.Fill), s.Padding(6, 4, 20, 4), s.Gap(12))).
 											Children(func() {
+												p, found := a.widgetRegistry().Lookup(item.Kind)
 												switch {
-												case item.Kind == grid.StackItemKindClock:
-													a.renderDigitalClockSettings(c, t, sl.ID, item)
-												case item.Kind == grid.StackItemKindAnalogClock:
-													a.renderAnalogClockSettings(c, t, sl.ID, item)
-												case item.Kind == grid.StackItemKindWorldClock:
-													a.renderWorldClockSettings(c, t, sl.ID, item)
-												case item.IsAnyWeather():
-													a.renderWeatherSettings(c, t, sl.ID, item)
+												case found && p.RenderSettings != nil:
+													p.RenderSettings(a, c, t, sl.ID, item)
+												case !found && item.Kind != "" && item.Kind != grid.StackItemKindEmpty:
+													a.settingsCard(t, "组件未就绪", func() {
+														ui.Text("该组件所属插件未安装或已停用，桌面位置与配置已安全保留。").
+															Style(s.Of(s.FontSize(t.Type.Compact), s.TextColor(t.TextMuted)))
+													})
 												default:
 													a.settingsCard(t, "空白组件", func() {
 														ui.Text("该插槽尚未绑定特定功能组件，可在左侧调整尺寸，或从桌面组件库拖入新组件。").
@@ -415,25 +418,28 @@ func (a *App) WidgetSettingsView() {
 }
 
 func (a *App) settingsCard(t tinadecui.Tokens, title string, body func()) {
-	ui.Column().
+	card := ui.Column().
 		Style(s.Of(
 			s.Width(s.Fill),
-			s.Padding(14, 16),
-			s.Gap(8),
-			s.Radius(tinadecui.RadiusIsland),
-			s.Background(t.Raised.Alpha(0.42)),
+			s.Padding(16, 18),
+			s.Gap(10),
+			s.Radius(tinadecui.RadiusCard),
+			s.Background(t.Panel.Alpha(0.92)),
 			s.BorderWidth(1),
-			s.BorderColor(t.BorderDefault.Alpha(0.45)),
-		)).
-		Children(func() {
-			ui.Text(title).Style(s.Of(
-				s.FontSize(t.Type.Compact),
-				s.FontWeight(s.Semibold),
-				s.TextColor(t.TextPrimary),
-				s.SingleLine(true),
-			))
-			body()
-		})
+			s.BorderColor(t.BorderCard),
+			s.Enter(s.Of(s.Opacity(0), s.Y(8))),
+			ui.Animate(&settingsPageTransition),
+		))
+	tinadecui.ApplySurfaceMaterial(card, t, tinadecui.SurfaceCard)
+	card.Children(func() {
+		ui.Text(title).Style(s.Of(
+			s.FontSize(t.Type.Compact),
+			s.FontWeight(s.Semibold),
+			s.TextColor(t.TextPrimary),
+			s.SingleLine(true),
+		))
+		body()
+	})
 }
 
 func (a *App) renderDigitalClockSettings(c *ui.Context, t tinadecui.Tokens, slotID string, item grid.StackItem) {
@@ -538,117 +544,43 @@ func (a *App) renderWorldClockSettings(c *ui.Context, t tinadecui.Tokens, slotID
 }
 
 func (a *App) renderWeatherSettings(c *ui.Context, t tinadecui.Tokens, slotID string, item grid.StackItem) {
-	city, lat, lon := weatherCoordsForItem(item)
-	unit := item.ConfigString("unit", "C")
-	a.settingsCard(t, "天气城市与实况", func() {
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween))).Children(func() {
-			ui.Text("当前城市："+city).Style(s.Of(s.FontSize(t.Type.Compact), s.FontWeight(s.Medium), s.TextColor(t.TextPrimary)))
-			tinadecui.ButtonWith(c, "刷新实况", tinadecui.ButtonOptions{
-				Variant: tinadecui.ButtonSecondary,
-				Size:    tinadecui.SizeSM,
-				Icon:    iconRefresh,
-				OnClick: func() {
-					a.triggerWeatherFetch(city, lat, lon, true)
-					a.State.ToastMessage = "正在刷新 " + city + " 天气实况"
-					a.slotsRevSig.Set(a.slotsRevSig.Peek() + 1)
-				},
-			})
-		})
-
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Wrap(true), s.Gap(6))).Children(func() {
-			for _, pc := range presetWeatherCities {
-				p := pc
-				tinadecui.TagPill(c, p.Name, city == p.Name, func() {
-					a.updateWidgetItemConfig(slotID, func(it *grid.StackItem) {
-						it.SetConfig("city", p.Name)
-						it.SetConfig("lat", fmt.Sprintf("%.4f", p.Lat))
-						it.SetConfig("lon", fmt.Sprintf("%.4f", p.Lon))
-					})
-					a.triggerWeatherFetch(p.Name, p.Lat, p.Lon, true)
-				})
-			}
-		})
-
-		// Custom city search backed by Open-Meteo Geocoding API (marshaled to UI thread!).
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(6, 0, 0, 0))).Children(func() {
-			ui.Box().Style(s.Of(s.Grow(1), s.MinWidth(0))).Children(func() {
-				ui.TextInput(a.weatherQuerySig).
-					Placeholder("输入城市名搜索，如 西安、青岛、Paris").
-					OnSubmit(func() {
-						a.runWeatherCitySearch(a.weatherQuerySig.Peek())
-					}).
-					Style(s.Of(s.Width(s.Fill)))
-			})
-			searchLbl := "搜索"
-			if a.weatherSearching {
-				searchLbl = "搜索中…"
-			}
-			tinadecui.ButtonWith(c, searchLbl, tinadecui.ButtonOptions{
-				Variant:  tinadecui.ButtonPrimary,
-				Size:     tinadecui.SizeSM,
-				Icon:     iconSearch,
-				Disabled: a.weatherSearching,
-				OnClick: func() {
-					a.runWeatherCitySearch(a.weatherQuerySig.Peek())
-				},
-			})
-		})
-		if a.weatherSearchErr != "" {
-			ui.Text(a.weatherSearchErr).Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.Danger)))
-		}
-		if len(a.weatherSearchResults) > 0 {
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Padding(4, 0, 0, 0))).Children(func() {
-				ui.Text("点击选择匹配城市：").Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextMuted)))
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Wrap(true), s.Gap(6))).Children(func() {
-					for _, r := range a.weatherSearchResults {
-						res := r
-						tinadecui.TagPill(c, res.Name, false, func() {
-							a.weatherSearchResults = nil
-							a.weatherSearchErr = ""
-							a.updateWidgetItemConfig(slotID, func(it *grid.StackItem) {
-								it.SetConfig("city", res.Name)
-								it.SetConfig("lat", fmt.Sprintf("%.4f", res.Lat))
-								it.SetConfig("lon", fmt.Sprintf("%.4f", res.Lon))
-							})
-							a.triggerWeatherFetch(res.Name, res.Lat, res.Lon, true)
-						})
-					}
+	city, _, _ := a.globalWeatherCoords()
+	unitLabel := "°C"
+	if a.State.Weather.Unit == "F" {
+		unitLabel = "°F"
+	}
+	a.settingsCard(t, "全局统一天气设置", func() {
+		ui.Text("所有天气组件共用同一份城市、温度单位与显示项配置，请在系统设置中统一管理。").
+			Style(s.Of(s.FontSize(t.Type.Compact), s.TextColor(t.TextSecondary)))
+		ui.Row().
+			Style(s.Of(s.Width(s.Fill), s.Padding(6, 0, 2, 0), s.Align(s.Center), s.Justify(s.SpaceBetween))).
+			Children(func() {
+				tinadecui.Badge(c, fmt.Sprintf("当前：%s · %s", city, unitLabel), tinadecui.ToneNeutral)
+				tinadecui.ButtonWith(c, "前往全局天气设置", tinadecui.ButtonOptions{
+					Variant: tinadecui.ButtonPrimary,
+					Size:    tinadecui.SizeSM,
+					Icon:    iconPartly,
+					OnClick: func() {
+						a.OpenSettingsSection(SettingsSectionWeather)
+					},
 				})
 			})
-		}
-	})
-
-	a.settingsCard(t, "显示选项", func() {
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(4, 0))).Children(func() {
-			ui.Text("温度单位").Style(s.Of(s.FontSize(t.Type.Compact), s.FontWeight(s.Medium), s.TextColor(t.TextPrimary)))
-			ui.Row().Style(s.Of(s.Gap(6))).Children(func() {
-				tinadecui.TagPill(c, "摄氏 °C", unit != "F", func() {
-					a.updateWidgetItemConfig(slotID, func(it *grid.StackItem) { it.SetConfig("unit", "C") })
-				})
-				tinadecui.TagPill(c, "华氏 °F", unit == "F", func() {
-					a.updateWidgetItemConfig(slotID, func(it *grid.StackItem) { it.SetConfig("unit", "F") })
-				})
-			})
-		})
-		a.widgetConfigToggleRow(c, t, "显示体感温度", "在 4×2 宽屏天气卡片显示体感", item.ConfigBool("showFeelsLike", true), func(v bool) {
-			a.updateWidgetItemConfig(slotID, func(it *grid.StackItem) { it.SetConfig("showFeelsLike", fmt.Sprintf("%v", v)) })
-		})
-		a.widgetConfigToggleRow(c, t, "显示湿度与风速", "展示空气相对湿度和风速", item.ConfigBool("showDetails", true), func(v bool) {
-			a.updateWidgetItemConfig(slotID, func(it *grid.StackItem) { it.SetConfig("showDetails", fmt.Sprintf("%v", v)) })
-		})
-		a.widgetConfigToggleRow(c, t, "显示逐小时趋势", "在 2×2 与 4×2 卡片显示未来温度", item.ConfigBool("showHourly", true), func(v bool) {
-			a.updateWidgetItemConfig(slotID, func(it *grid.StackItem) { it.SetConfig("showHourly", fmt.Sprintf("%v", v)) })
-		})
 	})
 }
 
 func (a *App) renderWidgetSizeSettings(c *ui.Context, t tinadecui.Tokens, sl grid.Slot) {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween))).Children(func() {
-			ui.Text("尺寸预设").Style(s.Of(s.FontSize(t.Type.Compact), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary)))
+			heading := "尺寸与缩放"
+			if sl.IsProportional() {
+				heading = "尺寸预设"
+			}
+			ui.Text(heading).Style(s.Of(s.FontSize(t.Type.Compact), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary)))
 			if sl.IsProportional() {
 				bw, bh, _ := sl.ProportionalBase()
 				tinadecui.Badge(c, fmt.Sprintf("锁定 %d:%d", bw, bh), tinadecui.ToneNeutral)
+			} else {
+				tinadecui.Badge(c, "自由缩放", tinadecui.ToneNeutral)
 			}
 		})
 		if sl.IsResizeLocked() {
@@ -659,7 +591,7 @@ func (a *App) renderWidgetSizeSettings(c *ui.Context, t tinadecui.Tokens, sl gri
 			bw, bh, minK := sl.ProportionalBase()
 			lay := a.State.CurrentLayout()
 			maxK := min((lay.Cols-sl.Col)/bw, (lay.Rows-sl.Row)/bh)
-			if spec, ok := WidgetSpecByKind(sl.ActiveItem().Kind); ok {
+			if spec, ok := a.widgetRegistry().SpecByKind(sl.ActiveItem().Kind); ok && len(spec.Variants) > 1 {
 				ui.Row().Style(s.Of(s.Gap(6), s.Wrap(true))).Children(func() {
 					for _, v := range spec.Variants {
 						vr := v
@@ -686,6 +618,7 @@ func (a *App) renderWidgetSizeSettings(c *ui.Context, t tinadecui.Tokens, sl gri
 			}
 			return
 		}
+		ui.Text("可在桌面拖动右边缘、下边缘或右下角自由调整宽高。").Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextMuted)))
 		lay := a.State.CurrentLayout()
 		maxC := max(1, lay.Cols-sl.Col)
 		maxR := max(1, lay.Rows-sl.Row)

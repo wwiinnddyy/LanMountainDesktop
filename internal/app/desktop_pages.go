@@ -578,7 +578,7 @@ func (a *App) attachDesktopPageSwipe(el ui.Element) {
 		if touchID != 0 {
 			return
 		}
-		if a.State.Drag.Active() || a.State.StackOverlaySlotID != "" {
+		if a.State.Drag.Active() || a.State.StackOverlaySlotID != "" || a.editingNoteItemID != "" {
 			if down {
 				down = false
 				horizLock = false
@@ -631,7 +631,7 @@ func (a *App) attachDesktopPageSwipe(el ui.Element) {
 	})
 
 	el.OnTouch(func(ev ui.Touch) {
-		if down || a.State.Drag.Active() || a.State.StackOverlaySlotID != "" {
+		if down || a.State.Drag.Active() || a.State.StackOverlaySlotID != "" || a.editingNoteItemID != "" {
 			return
 		}
 		switch ev.Phase {

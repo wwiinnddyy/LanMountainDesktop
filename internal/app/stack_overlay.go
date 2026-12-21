@@ -67,13 +67,12 @@ var (
 )
 
 // renderStackOverlay mounts the HyperOS 4-inspired anchor-origin ("一镜到底")
-// Stack Expansion overlay with a fanned 2.5D physical card arc and
-// velocity/acceleration-driven swipe physics.
-func (a *App) renderStackOverlay(c *ui.Context) {
+// Stack Expansion overlay scoped strictly to the window (isDesktop) that opened it.
+func (a *App) renderStackOverlay(c *ui.Context, isDesktop bool) {
 	t := tinadecui.CurrentTokens(c)
 
 	ui.Show(func() bool {
-		return a.stackOverlaySig.Get() != ""
+		return a.stackOverlaySig.Get() != "" && a.State.StackOverlayIsDesktop == isDesktop
 	}, func() {
 		overlay := ui.Box().
 			Style(s.Dynamic(func() s.Attr {
@@ -151,10 +150,11 @@ func (a *App) renderStackOverlay(c *ui.Context) {
 			return true
 		})
 
-		// Stationary full-window swipe gesture handler: handles OnPointer (mouse/pen
-		// using pure window coordinates) AND OnTouch (using un-posed overlay coordinates
-		// so moving/tilting cards NEVER create a touch feedback loop!).
-		a.attachCarouselSwipe(c, overlay, "", true)
+		// Stationary full-window swipe gesture handler: owns OnTouch exclusively
+		// (so tilting cards never cause touch feedback loops) and shares an
+		// owner-token guarded OnPointer handler with cards so mouse drags work
+		// seamlessly on both backdrop and cards without ever double-firing.
+		a.attachCarouselSwipe(c, overlay, isDesktop, "", true)
 
 		// Clicking empty backdrop (without dragging) smoothly tucks cards back into their slot.
 		overlay.OnClick(func() {
@@ -177,7 +177,7 @@ func (a *App) renderStackOverlay(c *ui.Context) {
 				if slotID == "" {
 					return ""
 				}
-				sl, ok := a.State.SlotByID(slotID)
+				sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
 				if !ok {
 					return slotID
 				}
@@ -189,12 +189,12 @@ func (a *App) renderStackOverlay(c *ui.Context) {
 				return slotID + "|" + strings.Join(ids, ",")
 			}, func(string) {
 				slotID := a.State.StackOverlaySlotID
-				sl, ok := a.State.SlotByID(slotID)
+				sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
 				if !ok {
 					return
 				}
 				for _, item := range sl.EffectiveItems() {
-					a.renderCarouselCard(c, t, slotID, item)
+					a.renderCarouselCard(c, t, isDesktop, slotID, item)
 				}
 			})
 
@@ -337,7 +337,10 @@ func (a *App) renderStackOverlayHeader(c *ui.Context, t tinadecui.Tokens) {
 		))
 		ui.Text(func() string {
 			_ = a.slotsRevSig.Get()
-			if sl, ok := a.State.SlotByID(a.State.StackOverlaySlotID); ok {
+			if sl, ok := a.State.SlotByIDIn(a.State.StackOverlayIsDesktop, a.State.StackOverlaySlotID); ok {
+				if activeLbl := sl.ActiveItem().Label; activeLbl != "" {
+					return activeLbl
+				}
 				return sl.Label
 			}
 			return "叠放组件"
@@ -355,7 +358,7 @@ func (a *App) renderStackOverlayHeader(c *ui.Context, t tinadecui.Tokens) {
 			Children(func() {
 				ui.Text(func() string {
 					_ = a.slotsRevSig.Get()
-					if sl, ok := a.State.SlotByID(a.State.StackOverlaySlotID); ok {
+					if sl, ok := a.State.SlotByIDIn(a.State.StackOverlayIsDesktop, a.State.StackOverlaySlotID); ok {
 						return fmt.Sprintf("%d / %d 层", sl.ClampedActiveIndex()+1, sl.StackCount())
 					}
 					return ""
@@ -400,8 +403,10 @@ func (a *App) renderCarouselArrow(c *ui.Context, t tinadecui.Tokens, icon *ui.SV
 	})
 }
 
-func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, tearItemID string, handleTouch bool) {
+func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, isDesktop bool, tearItemID string, handleTouch bool) {
+	var ownsPointer bool
 	resetGesture := func() {
+		ownsPointer = false
 		a.carouselTracker.Clear()
 		a.carouselTrackerY.Clear()
 		a.State.CarouselDragging = false
@@ -415,18 +420,13 @@ func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, tearItemID strin
 		a.State.CarouselTearReady = false
 	}
 
-	activeTearTarget := func(touchX, touchY float32) string {
-		if tearItemID != "" {
-			sl, ok := a.State.SlotByID(a.State.StackOverlaySlotID)
-			if ok && sl.IsStack() {
-				return tearItemID
-			}
-			return ""
-		}
-		// Touch landed on stationary overlay: hit-test spotlight card rect directly.
-		sl, ok := a.State.SlotByID(a.State.StackOverlaySlotID)
+	activeTearTarget := func(posX, posY float32) string {
+		sl, ok := a.State.SlotByIDIn(isDesktop, a.State.StackOverlaySlotID)
 		if !ok || !sl.IsStack() {
 			return ""
+		}
+		if tearItemID != "" {
+			return tearItemID
 		}
 		sz := c.Size().Get()
 		winW, winH := sz.Width, sz.Height
@@ -434,12 +434,12 @@ func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, tearItemID strin
 			winW = defaultCanvasW
 		}
 		if winH <= 0 {
-			winH = defaultCanvasH + topBarHeight
+			winH = defaultCanvasH + a.State.StatusBarHeight()
 		}
 		cw, ch := expandedCardSize(a.State.StackOverlayOrigin, winW, winH)
 		left := (winW - cw) / 2
 		top := (winH-ch)/2 - 4
-		if touchX >= left && touchX <= left+cw && touchY >= top && touchY <= top+ch {
+		if posX >= left && posX <= left+cw && posY >= top && posY <= top+ch {
 			return sl.ActiveItem().ID
 		}
 		return ""
@@ -452,7 +452,7 @@ func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, tearItemID strin
 			winW = defaultCanvasW
 		}
 		if winH <= 0 {
-			winH = defaultCanvasH + topBarHeight
+			winH = defaultCanvasH + a.State.StatusBarHeight()
 		}
 		orig := a.State.StackOverlayOrigin
 		cw, ch := expandedCardSize(orig, winW, winH)
@@ -471,7 +471,7 @@ func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, tearItemID strin
 			winW = defaultCanvasW
 		}
 		if winH <= 0 {
-			winH = defaultCanvasH + topBarHeight
+			winH = defaultCanvasH + a.State.StatusBarHeight()
 		}
 		cw, _ := expandedCardSize(a.State.StackOverlayOrigin, winW, winH)
 		return clampf32(min(winW*0.34, cw*1.02), 210, 480)
@@ -510,7 +510,7 @@ func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, tearItemID strin
 			flickOut := math.Abs(float64(vy)) >= 480 && math.Abs(float64(tdy)) >= 48
 			if tearReady || flickOut {
 				fromRect := computeCardRect(tdx, tdy)
-				a.launchFlyingUnstack(c, slotID, tearID, fromRect)
+				a.launchFlyingUnstack(c, isDesktop, slotID, tearID, fromRect)
 				return
 			}
 			a.bumpCarousel()
@@ -557,9 +557,10 @@ func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, tearItemID strin
 		}
 		switch ev.Kind {
 		case ui.PointerPress:
-			if ev.Button != 0 {
+			if ev.Button != 0 || a.State.CarouselDragging {
 				return
 			}
+			ownsPointer = true
 			a.carouselSuppressClick = false
 			a.carouselTracker.Reset(0)
 			a.carouselTrackerY.Reset(0)
@@ -575,14 +576,14 @@ func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, tearItemID strin
 			a.State.CarouselTearDY = 0
 			a.State.CarouselTearReady = false
 		case ui.PointerMove:
-			if !a.State.CarouselDragging || a.State.CarouselTouchID != 0 {
+			if !ownsPointer || !a.State.CarouselDragging || a.State.CarouselTouchID != 0 {
 				return
 			}
 			dx := ev.Window.X - a.State.CarouselStartX
 			dy := ev.Window.Y - a.State.CarouselStartY
 			updateMove(dx, dy, activeTearTarget(a.State.CarouselStartX, a.State.CarouselStartY))
 		case ui.PointerRelease, ui.PointerCancel:
-			if !a.State.CarouselDragging || a.State.CarouselTouchID != 0 {
+			if !ownsPointer || !a.State.CarouselDragging || a.State.CarouselTouchID != 0 {
 				return
 			}
 			dx := ev.Window.X - a.State.CarouselStartX
@@ -593,8 +594,6 @@ func (a *App) attachCarouselSwipe(c *ui.Context, el ui.Element, tearItemID strin
 		}
 	})
 
-	// Only the stationary un-posed overlay attaches OnTouch! Touches on child cards
-	// automatically bubble up here in exact window DIPs with ZERO pose feedback loop.
 	if !handleTouch {
 		return
 	}
@@ -692,9 +691,18 @@ func findStackItemIndex(sl grid.Slot, itemID string) (idx, total int, ok bool) {
 	return -1, len(items), false
 }
 
-func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID string, item grid.StackItem) {
+func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, isDesktop bool, slotID string, item grid.StackItem) {
 	baseRadius := a.State.SlotRadius()
 	itemID := item.ID
+	isReal := item.IsRealWidget()
+	cardPad := float32(tinadecui.Space(4))
+	if isReal {
+		if item.IsAnyMarkdownNote() {
+			cardPad = 0
+		} else {
+			cardPad = float32(tinadecui.Space(3))
+		}
+	}
 
 	card := ui.Box().
 		Key("carousel-" + itemID).
@@ -704,7 +712,7 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID strin
 			expanded := a.stackExpandedSig.Get()
 			closing := a.State.StackOverlayClosing
 
-			sl, ok := a.State.SlotByID(slotID)
+			sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
 			if !ok {
 				return s.Of(s.Position(s.Absolute), s.Opacity(0))
 			}
@@ -721,15 +729,17 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID strin
 				winW = defaultCanvasW
 			}
 			if winH <= 0 {
-				winH = defaultCanvasH + topBarHeight
+				winH = defaultCanvasH + a.State.StatusBarHeight()
 			}
 
-			// Source desktop slot geometry for seamless "一镜到底" lift & tuck-back.
-			orig := a.State.StackOverlayOrigin
+			// Always derive source slot geometry from this window's live canvas size so
+			// coexisting Board Mode & Desktop Mode never cross-contaminate hero origins.
+			cwCanvas, chCanvas := a.canvasSizeFor(c, isDesktop)
+			lay := a.State.Grid.ComputeLayout(cwCanvas, chCanvas)
+			r := lay.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
+			orig := grid.Rect{X: r.X, Y: a.State.StatusBarHeight() + r.Y, W: r.W, H: r.H}
 			if orig.W <= 0 || orig.H <= 0 {
-				lay := a.State.CurrentLayout()
-				r := lay.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
-				orig = grid.Rect{X: r.X, Y: topBarHeight + r.Y, W: r.W, H: r.H}
+				orig = a.State.StackOverlayOrigin
 			}
 
 			anim := &carouselCardSpring
@@ -790,7 +800,8 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID strin
 					s.BorderWidth(1),
 					s.BorderColor(t.BorderCard),
 					a.restingShadow(t),
-					s.Padding(tinadecui.Space(4)),
+					s.Padding(cardPad),
+					s.Overflow(s.Clip),
 					s.Justify(s.SpaceBetween),
 					ui.Animate(anim),
 				)
@@ -884,16 +895,18 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID strin
 				s.BorderWidth(borderW),
 				s.BorderColor(border),
 				shadow,
-				s.Padding(tinadecui.Space(4)),
+				s.Padding(cardPad),
+				s.Overflow(s.Clip),
 				s.Justify(s.SpaceBetween),
 				s.Cursor(s.CursorPointer),
 				ui.Animate(anim),
 			)
 		}))
 
-	// Swipe horizontally to browse, drag vertically to tear out directly to desktop!
-	// Touch events bubble to the stationary overlay to avoid pose feedback loops.
-	a.attachCarouselSwipe(c, card, itemID, false)
+	// Attach mouse/pen swipe & tear-to-unstack with owner-token guard so dragging
+	// directly on cards works smoothly without double-firing with the overlay parent.
+	// Touch events stay solely on the stationary un-posed overlay (handleTouch=false).
+	a.attachCarouselSwipe(c, card, isDesktop, itemID, false)
 	card.OnClick(func() {
 		if a.carouselSuppressClick {
 			a.carouselSuppressClick = false
@@ -902,7 +915,7 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID strin
 		if a.State.CarouselMoved || a.State.StackOverlayClosing {
 			return
 		}
-		sl, ok := a.State.SlotByID(slotID)
+		sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
 		if !ok {
 			return
 		}
@@ -916,7 +929,116 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID strin
 	})
 
 	card.Children(func() {
-		// Top bar
+		// Real product widgets fill the expanded card cleanly with live data, exact pixel
+		// sizing, and zero developer ID/dimension overlays squeezing the content.
+		if isReal {
+			ui.DynamicOn(func() string {
+				_ = a.slotsRevSig.Get()
+				cfgRev := a.slotConfigSig(slotID).Get()
+				weathRev := 0
+				if a.weatherRevSig != nil {
+					weathRev = a.weatherRevSig.Get()
+				}
+				sz := c.Size().Get()
+				sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
+				if !ok {
+					return "missing"
+				}
+				idx, _, found := findStackItemIndex(sl, itemID)
+				if !found {
+					return "gone"
+				}
+				curItem := sl.EffectiveItems()[idx]
+				return fmt.Sprintf("%s|%d|%d|%.0f|%.0f|%d|%d|%s|%s",
+					curItem.ID, sl.ColSpan, sl.RowSpan, sz.Width, sz.Height, cfgRev, weathRev,
+					curItem.ConfigString("city", ""), curItem.ConfigString("content", ""))
+			}, func(key string) {
+				if key == "missing" || key == "gone" {
+					return
+				}
+				sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
+				if !ok {
+					return
+				}
+				idx, _, found := findStackItemIndex(sl, itemID)
+				if !found {
+					return
+				}
+				curItem := sl.EffectiveItems()[idx]
+				sz := c.Size().Peek()
+				winW, winH := sz.Width, sz.Height
+				if winW <= 0 {
+					winW = defaultCanvasW
+				}
+				if winH <= 0 {
+					winH = defaultCanvasH + a.State.StatusBarHeight()
+				}
+				cwCanvas, chCanvas := a.canvasSizeFor(c, isDesktop)
+				lay := a.State.Grid.ComputeLayout(cwCanvas, chCanvas)
+				r := lay.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
+				orig := grid.Rect{X: r.X, Y: a.State.StatusBarHeight() + r.Y, W: r.W, H: r.H}
+				cw, ch := expandedCardSize(orig, winW, winH)
+				pad := float32(tinadecui.Space(3))
+				if curItem.IsAnyMarkdownNote() {
+					pad = 0
+				} else if cw > 0 && ch > 0 {
+					pad = clampf32(min(cw, ch)*0.075, 4, float32(tinadecui.Space(3)))
+				}
+				innerW := max(float32(16), cw-pad*2)
+				innerH := max(float32(16), ch-pad*2)
+				ui.Box().
+					Style(s.Of(
+						s.Width(s.Fill),
+						s.Height(s.Fill),
+						s.Align(s.Center),
+						s.Justify(s.Center),
+					)).
+					Children(func() {
+						a.renderWidgetFace(c, t, curItem, sl.ColSpan, sl.RowSpan, innerW, innerH)
+					})
+			})
+			// Keep the tear-to-unstack pill floating cleanly below the card when pulling out.
+			ui.Show(func() bool {
+				_ = a.carouselSig.Get()
+				return a.State.CarouselDragAxis == 2 && a.State.CarouselTearItemID == itemID && a.State.CarouselTearReady
+			}, func() {
+				ui.Row().
+					IgnoreInput(true).
+					Style(s.Of(
+						s.Position(s.Absolute),
+						s.Left(0),
+						s.Right(0),
+						s.Bottom(-42),
+						s.Justify(s.Center),
+						s.ZIndex(95),
+						s.Enter(s.Of(s.Opacity(0), s.Y(-6), s.Scale(0.92))),
+						s.Exit(s.Of(s.Opacity(0))),
+						ui.Animate(&slotMicroTransition),
+					)).
+					Children(func() {
+						ui.Row().
+							Style(s.Of(
+								s.Padding(5, 14),
+								s.Gap(6),
+								s.Radius(tinadecui.RadiusPill),
+								s.Background(t.Accent),
+								s.Align(s.Center),
+								s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, 0.24)}),
+							)).
+							Children(func() {
+								ui.Icon(tinadecui.IconExternalLink).Style(s.Of(s.Size(12), s.TextColor(t.AccentText)))
+								ui.Text("松开拆出到桌面").Style(s.Of(
+									s.FontSize(t.Type.Meta),
+									s.FontWeight(s.Semibold),
+									s.TextColor(t.AccentText),
+								))
+							})
+					})
+			})
+			return
+		}
+
+		// Placeholder / demo card top bar
 		ui.Row().
 			IgnoreInput(true).
 			Style(s.Of(
@@ -930,7 +1052,7 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID strin
 					Children(func() {
 						ui.Box().Style(s.Dynamic(func() s.Attr {
 							_ = a.slotsRevSig.Get()
-							sl, ok := a.State.SlotByID(slotID)
+							sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
 							col := t.TextMuted.Alpha(0.55)
 							if ok {
 								if idx, _, found := findStackItemIndex(sl, itemID); found && sl.ClampedActiveIndex() == idx {
@@ -954,7 +1076,7 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID strin
 					Children(func() {
 						ui.Text(func() string {
 							_ = a.slotsRevSig.Get()
-							if sl, ok := a.State.SlotByID(slotID); ok {
+							if sl, ok := a.State.SlotByIDIn(isDesktop, slotID); ok {
 								if idx, total, found := findStackItemIndex(sl, itemID); found {
 									return fmt.Sprintf("第 %d / %d 层", idx+1, total)
 								}
@@ -978,14 +1100,6 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, slotID strin
 				s.Gap(tinadecui.Space(2)+2),
 			)).
 			Children(func() {
-				if item.IsRealWidget() {
-					spanC, spanR := 2, 1
-					if sl, ok := a.State.SlotByID(slotID); ok {
-						spanC, spanR = sl.ColSpan, sl.RowSpan
-					}
-					a.renderWidgetFace(c, t, item, spanC, spanR, 0, 0)
-					return
-				}
 				iconSVG := tinadecui.IconLayers
 				if item.IsEmpty() {
 					iconSVG = tinadecui.IconPlus
@@ -1208,23 +1322,31 @@ func (a *App) renderStackOverlayActions(c *ui.Context, t tinadecui.Tokens) {
 }
 
 // renderFlyingCards animates detached cards flying straight from the expanded
-// stack overlay onto their newly assigned desktop grid slot.
-func (a *App) renderFlyingCards(c *ui.Context) {
+// stack overlay onto their newly assigned slot (scoped to owning mode).
+func (a *App) renderFlyingCards(c *ui.Context, isDesktop bool) {
 	t := tinadecui.CurrentTokens(c)
 	ui.DynamicOn(func() string {
 		_ = a.flyingCardsSig.Get()
 		if len(a.State.FlyingCards) == 0 {
 			return ""
 		}
-		parts := make([]string, len(a.State.FlyingCards))
-		for i, fc := range a.State.FlyingCards {
-			parts[i] = fc.ID
+		parts := make([]string, 0, len(a.State.FlyingCards))
+		for _, fc := range a.State.FlyingCards {
+			if fc.IsDesktop == isDesktop {
+				parts = append(parts, fc.ID)
+			}
 		}
 		return strings.Join(parts, ",")
-	}, func(string) {
+	}, func(key string) {
+		if key == "" {
+			return
+		}
 		for _, fc := range a.State.FlyingCards {
+			if fc.IsDesktop != isDesktop {
+				continue
+			}
 			flyID := fc.ID
-			label := fc.Label
+			flyCopy := fc
 			ui.Box().
 				Key(flyID).
 				IgnoreInput(true).
@@ -1248,6 +1370,10 @@ func (a *App) renderFlyingCards(c *ui.Context) {
 						rect = cur.To
 						op = 0.0
 					}
+					pad := float32(tinadecui.Space(3))
+					if cur.Item.IsAnyMarkdownNote() {
+						pad = 0
+					}
 					return s.Of(
 						s.Position(s.Absolute),
 						s.Left(rect.X),
@@ -1259,7 +1385,8 @@ func (a *App) renderFlyingCards(c *ui.Context) {
 						s.BorderWidth(2),
 						s.BorderColor(t.Accent),
 						a.liftedShadow(t, false),
-						s.Padding(tinadecui.Space(4)),
+						s.Padding(pad),
+						s.Overflow(s.Clip),
 						s.Align(s.Center),
 						s.Justify(s.Center),
 						s.Opacity(op),
@@ -1268,7 +1395,17 @@ func (a *App) renderFlyingCards(c *ui.Context) {
 					)
 				})).
 				Children(func() {
-					ui.Text(label).Style(s.Of(
+					if flyCopy.Item.IsRealWidget() {
+						pad := float32(tinadecui.Space(3))
+						if flyCopy.Item.IsAnyMarkdownNote() {
+							pad = 0
+						}
+						innerW := max(float32(20), flyCopy.To.W-pad*2)
+						innerH := max(float32(20), flyCopy.To.H-pad*2)
+						a.renderWidgetFace(c, t, flyCopy.Item, flyCopy.ColSpan, flyCopy.RowSpan, innerW, innerH)
+						return
+					}
+					ui.Text(flyCopy.Label).Style(s.Of(
 						s.FontSize(t.Type.Section),
 						s.FontWeight(s.Semibold),
 						s.TextColor(t.TextPrimary),

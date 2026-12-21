@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 1,
+  "id": "com.lanmountain.example.pulse-wasm",
+  "name": "声波脉冲 (Wasm)",
+  "version": "1.0.0",
+  "author": "阑山桌面",
+  "description": "基于 wazero 沙盒的高性能 Wasm 示例插件，使用 Canvas 2D 原语绘制实时脉冲条",
+  "runtime": "wasm",
+  "entry": "widget.wasm",
+  "permissions": ["storage"],
+  "widgets": [
+    {
+      "id": "pulse_meter",
+      "name": "声波脉冲",
+      "category": "tools",
+      "summary": "使用 Wasm 高速计算并输出 GPU 2D 矢量柱状波形",
+      "icon": "activity",
+      "proportional": false,
+      "variants": [
+        { "colSpan": 2, "rowSpan": 2, "label": "2×2", "description": "标准方形脉冲仪表" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "仪表名称", "type": "text", "default": "脉冲监视" },
+        { "key": "bars", "label": "柱条数量", "type": "number", "min": 6, "max": 18, "step": 1, "default": "12" },
+        { "key": "accent", "label": "波形颜色", "type": "color", "default": "#10b981" }
+      ]
+    }
+  ]
+}

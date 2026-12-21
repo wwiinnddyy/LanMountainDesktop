@@ -134,7 +134,7 @@ func cornerGripSVG(cardR, borderW, strokeW float32) (*ui.SVG, float32, float32) 
 
 func (a *App) computeCanvasSize(winW, winH float32) (float32, float32) {
 	cw := winW
-	ch := winH - topBarHeight - a.State.DockReserveHeight()
+	ch := winH - a.State.StatusBarHeight() - a.State.DockReserveHeight()
 	if cw < 0 {
 		cw = 0
 	}
@@ -194,7 +194,11 @@ func (a *App) renderDesktopShell(c *ui.Context, vibrant, isDesktop bool) {
 			a.SetBoardAdjustMode(false)
 			return true
 		}
-		if isDesktop && !a.State.EditMode && a.State.StackOverlaySlotID == "" {
+		if k.Key == ui.KeyEscape && a.editingNoteItemID != "" {
+			a.endInlineNoteEdit()
+			return true
+		}
+		if isDesktop && !a.State.EditMode && a.State.StackOverlaySlotID == "" && a.editingNoteItemID == "" {
 			if k.Key == ui.KeyLeft {
 				return a.StepDesktopPage(-1)
 			}
@@ -223,39 +227,52 @@ func (a *App) renderDesktopShell(c *ui.Context, vibrant, isDesktop bool) {
 			a.renderBoardResizeCornerHint(c)
 			a.renderBoardAdjustOverlay(c)
 		}
-		a.renderWidgetDrawer(c)
-		a.renderWidgetPullGhost(c)
-		a.renderSelectedSlotPopover(c)
-		a.renderStackOverlay(c)
-		a.renderFlyingCards(c)
+		a.renderWidgetDrawer(c, isDesktop)
+		a.renderWidgetPullGhost(c, isDesktop)
+		a.renderSelectedSlotPopover(c, isDesktop)
+		a.renderStackOverlay(c, isDesktop)
+		a.renderFlyingCards(c, isDesktop)
 	})
 }
 
-// renderTopBar renders the grid-aligned top status bar whose left and right
-// edges match the desktop grid (lay.OriginX / lay.GridW) so it aligns visually
-// with the columns and bottom Dock.
-// Neither Board Mode nor Desktop Mode shows OS window controllers; Board Mode
-// moves exclusively by long-pressing the bottom Dock bar.
+// renderTopBar renders the grid-aligned top notification / status bar region.
+// Users can freely adjust its height (0..80 DIP; 0 collapses it edge-to-edge)
+// and hide all displayed content while optionally keeping clean top breathing room.
 func (a *App) renderTopBar(c *ui.Context, isDesktop bool) {
 	t := tinadecui.CurrentTokens(c)
 	desktop := isDesktop
 	tb := c.TitleBar().Get()
 
 	bar := ui.Box().
-		Style(s.Of(
-			s.Width(s.Fill),
-			s.Height(topBarHeight),
-			s.Shrink(0),
-		))
+		Style(s.Dynamic(func() s.Attr {
+			_ = a.dockSig.Get()
+			_ = a.slotsRevSig.Get()
+			return s.Of(
+				s.Width(s.Fill),
+				s.Height(a.State.StatusBarHeight()),
+				s.Shrink(0),
+				s.Overflow(s.Clip),
+				ui.Animate(&slotFollowTransition),
+			)
+		}))
 	bar.Children(func() {
 		ui.DynamicOn(func() string {
 			_ = a.slotsRevSig.Get()
 			_ = a.dockSig.Get()
 			sz := c.Size().Get()
 			cfg := a.State.Grid.Normalized()
-			return fmt.Sprintf("%d|%.1f|%.1f|%.0f|%.0f|%.0f|%v|%.1f|%.1f",
-				cfg.Density, sz.Width, sz.Height, cfg.Gap, cfg.PaddingX, cfg.PaddingY, desktop, tb.Left, tb.Right)
+			sb := a.State.StatusBar
+			return fmt.Sprintf("%d|%.1f|%.1f|%.0f|%.0f|%.0f|%v|%.1f|%.1f|%.0f|%v|%v|%v|%v|%v|%v|%v",
+				cfg.Density, sz.Width, sz.Height, cfg.Gap, cfg.PaddingX, cfg.PaddingY, desktop, tb.Left, tb.Right,
+				a.State.StatusBarHeight(), sb.HideContent, sb.ShowClock, sb.ShowSeconds, sb.ShowDate, sb.ShowGridInfo, sb.ShowSlotCount, sb.ShowMode)
 		}, func(string) {
+			barH := a.State.StatusBarHeight()
+			sb := a.State.StatusBar
+			// Collapsed region or hidden content: leave clean empty reserved space with zero pills.
+			if barH < 18 || sb.HideContent {
+				return
+			}
+
 			lay, cw, _ := a.layoutFromContext(c)
 			left := lay.OriginX
 			width := lay.GridW
@@ -275,9 +292,71 @@ func (a *App) renderTopBar(c *ui.Context, isDesktop bool) {
 				width = 0
 			}
 
-			pillBG := t.Panel.Alpha(0.72)
-			if a.State.SurfaceMaterial == tinadecui.SurfaceMaterialNone {
-				pillBG = t.Panel.Alpha(0.90)
+			// Sleek, balanced status bar pill geometry decoupled from oversized top reserves
+			// (e.g. stays a poised 30 DIP capsule even when barH is set to 64–80 DIP).
+			chipH := clampf32(barH*0.62, 22, 30)
+			if barH < 28 {
+				chipH = max(float32(18), barH-4)
+			}
+			compactChip := chipH < 24
+			fontSize := float32(12.5)
+			subFS := float32(11.5)
+			iconSz := float32(13)
+			padX := float32(12)
+			itemGap := float32(9)
+			divH := float32(12)
+			if compactChip {
+				fontSize = 11
+				subFS = 10
+				iconSz = 11
+				padX = 8
+				itemGap = 6
+				divH = 10
+			}
+
+			chipBG := t.Panel.Alpha(0.90)
+			chipBorder := t.BorderCard
+			shadowAlpha := float32(0.06)
+			divColor := t.TextMuted.Alpha(0.28)
+			if t.Dark {
+				shadowAlpha = 0.24
+				divColor = s.RGBA(255, 255, 255, 0.16)
+			}
+			if a.State.SurfaceMaterial != tinadecui.SurfaceMaterialNone || (desktop && a.State.WallpaperPath != "") {
+				chipBG = t.Panel.Alpha(0.64)
+				if t.Dark {
+					chipBorder = s.RGBA(255, 255, 255, 0.11)
+				} else {
+					chipBorder = t.TextPrimary.Alpha(0.09)
+				}
+			}
+			chipShadow := s.BoxShadow{Y: 2, Blur: 12, Spread: -2, Color: s.RGBA(0, 0, 0, shadowAlpha)}
+
+			makeChip := func() ui.Element {
+				el := ui.Row().
+					IgnoreInput(true).
+					Style(s.Of(
+						s.Height(chipH),
+						s.Padding(0, padX),
+						s.Gap(itemGap),
+						s.Align(s.Center),
+						s.Radius(chipH/2),
+						s.Background(chipBG),
+						s.BorderWidth(1),
+						s.BorderColor(chipBorder),
+						s.Shadow(chipShadow),
+						s.NoShrink(true),
+					))
+				tinadecui.ApplySurfaceMaterial(el, t, tinadecui.SurfaceHeader)
+				return el
+			}
+			hairline := func() {
+				ui.Box().Style(s.Of(
+					s.Width(1),
+					s.Height(divH),
+					s.Shrink(0),
+					s.Background(divColor),
+				))
 			}
 
 			ui.Row().
@@ -286,107 +365,119 @@ func (a *App) renderTopBar(c *ui.Context, isDesktop bool) {
 					s.Left(left),
 					s.Top(0),
 					s.Width(width),
-					s.Height(topBarHeight),
+					s.Height(barH),
 					s.Align(s.Center),
 					s.Justify(s.SpaceBetween),
+					s.Gap(8),
 				)).
 				Children(func() {
-					// Left status capsule: configurable live time/seconds/date (corresponds with grid column 1).
+					// Left cluster: Clock (with muted :SS) | Date & Weekday — clean hairline divider, zero dots.
 					narrowBar := width < 480
-					sb := a.State.StatusBar
-					hasLeft := sb.ShowClock || (sb.ShowDate && !narrowBar)
-					if hasLeft {
-						leftPill := ui.Row().
-							IgnoreInput(true).
-							Style(s.Of(
-								s.Height(28),
-								s.Padding(0, 10),
-								s.Gap(6),
-								s.Align(s.Center),
-								s.Radius(tinadecui.RadiusPill),
-								s.Background(pillBG),
-								s.BorderWidth(1),
-								s.BorderColor(t.BorderCard),
-							))
-						tinadecui.ApplySurfaceMaterial(leftPill, t, tinadecui.SurfaceHeader)
+					showClock := sb.ShowClock
+					showDate := sb.ShowDate && !narrowBar
+					if showClock || showDate {
+						leftPill := makeChip()
 						leftPill.Children(func() {
-							if sb.ShowClock {
-								ui.Icon(iconClock).Style(s.Of(s.Size(12), s.TextColor(t.TextMuted)))
-							}
-							ui.Text(func() string {
-								now := a.clockNow()
-								parts := make([]string, 0, 2)
-								if sb.ShowClock {
-									if sb.ShowSeconds && !narrowBar {
-										parts = append(parts, now.Format("15:04:05"))
-									} else {
-										parts = append(parts, now.Format("15:04"))
+							if showClock {
+								ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(5))).Children(func() {
+									if !compactChip {
+										ui.Icon(iconClock).Style(s.Of(s.Size(iconSz), s.TextColor(t.TextSecondary)))
 									}
-								}
-								if sb.ShowDate && !narrowBar {
-									parts = append(parts, fmt.Sprintf("%d/%d %s", int(now.Month()), now.Day(), weekdayCN(now.Weekday())))
-								}
-								return strings.Join(parts, " · ")
-							}).Style(s.Of(
-								s.FontSize(t.Type.Meta),
-								s.FontWeight(s.Semibold),
-								s.TextColor(t.TextPrimary),
-								s.SingleLine(true),
-							))
+									ui.Row().Style(s.Of(s.Align(s.Baseline), s.Gap(1))).Children(func() {
+										ui.Text(func() string {
+											return a.clockNow().Format("15:04")
+										}).Style(s.Of(
+											s.FontSize(fontSize),
+											s.FontWeight(s.Semibold),
+											s.TextColor(t.TextPrimary),
+											s.SingleLine(true),
+										))
+										if sb.ShowSeconds && !narrowBar {
+											ui.Text(func() string {
+												return ":" + a.clockNow().Format("05")
+											}).Style(s.Of(
+												s.FontSize(subFS),
+												s.FontWeight(s.Medium),
+												s.TextColor(t.TextMuted),
+												s.SingleLine(true),
+											))
+										}
+									})
+								})
+							}
+							if showClock && showDate {
+								hairline()
+							}
+							if showDate {
+								ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(5))).Children(func() {
+									ui.Text(func() string {
+										now := a.clockNow()
+										return fmt.Sprintf("%d月%d日", int(now.Month()), now.Day())
+									}).Style(s.Of(
+										s.FontSize(fontSize),
+										s.FontWeight(s.Medium),
+										s.TextColor(t.TextSecondary),
+										s.SingleLine(true),
+									))
+									ui.Text(func() string {
+										return weekdayCN(a.clockNow().Weekday())
+									}).Style(s.Of(
+										s.FontSize(subFS),
+										s.FontWeight(s.Medium),
+										s.TextColor(t.TextMuted),
+										s.SingleLine(true),
+									))
+								})
+							}
 						})
 					} else {
 						ui.Box()
 					}
 
-					// Right status capsule: configurable grid dimensions, slot count, and display mode.
-					hasRight := sb.ShowGridInfo || (sb.ShowSlotCount && !narrowBar) || (sb.ShowMode && !narrowBar)
-					if hasRight {
-						rightPill := ui.Row().
-							IgnoreInput(true).
-							Style(s.Of(
-								s.Height(28),
-								s.Padding(0, 10),
-								s.Gap(8),
-								s.Align(s.Center),
-								s.Radius(tinadecui.RadiusPill),
-								s.Background(pillBG),
-								s.BorderWidth(1),
-								s.BorderColor(t.BorderCard),
-							))
-						tinadecui.ApplySurfaceMaterial(rightPill, t, tinadecui.SurfaceHeader)
+					// Center zone: clean reserved notification slot for future app/system notification capsules.
+					ui.Box().IgnoreInput(true).Style(s.Of(s.Grow(1), s.MinWidth(0)))
+
+					// Right cluster: Grid dimensions | Component count | Mode — exact visual parity with left cluster.
+					showGrid := sb.ShowGridInfo
+					showCount := sb.ShowSlotCount && !narrowBar
+					showMode := sb.ShowMode && !narrowBar
+					if showGrid || showCount || showMode {
+						rightPill := makeChip()
 						rightPill.Children(func() {
 							added := false
 							sep := func() {
 								if added {
-									ui.Box().Style(s.Of(s.Width(1), s.Height(11), s.Background(t.BorderDefault.Alpha(0.7))))
+									hairline()
 								}
 								added = true
 							}
-							if sb.ShowGridInfo {
+							if showGrid {
 								sep()
 								ui.Text(fmt.Sprintf("%d×%d", lay.Cols, lay.Rows)).Style(s.Of(
-									s.FontSize(t.Type.Meta),
+									s.FontSize(fontSize),
 									s.FontWeight(s.Semibold),
 									s.TextColor(t.TextPrimary),
 									s.SingleLine(true),
 								))
 							}
-							if sb.ShowSlotCount && !narrowBar {
+							if showCount {
 								sep()
-								ui.Text(fmt.Sprintf("%d 个组件", len(a.State.Slots))).Style(s.Of(
-									s.FontSize(t.Type.Meta),
+								ui.Text(fmt.Sprintf("%d 个组件", len(a.State.SlotsFor(desktop)))).Style(s.Of(
+									s.FontSize(fontSize),
+									s.FontWeight(s.Medium),
 									s.TextColor(t.TextSecondary),
 									s.SingleLine(true),
 								))
 							}
-							if sb.ShowMode && !narrowBar {
+							if showMode {
 								sep()
 								modeText := "看板"
 								if desktop {
 									modeText = "桌面"
 								}
 								ui.Text(modeText).Style(s.Of(
-									s.FontSize(t.Type.Meta),
+									s.FontSize(subFS),
+									s.FontWeight(s.Medium),
 									s.TextColor(t.TextMuted),
 									s.SingleLine(true),
 								))
@@ -439,7 +530,7 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 					dockH := a.State.DockHeight()
 					scale := dockH / defaultDockHeight
 					d := a.State.Drag
-					draggingMove := d.Active() && d.Moved && d.Kind == DragMove
+					draggingMove := d.Active() && d.IsDesktop == desktop && d.Moved && d.Kind == DragMove
 					overDel := draggingMove && d.OverDeleteZone
 					bg := dockBG
 					border := t.BorderCard
@@ -492,7 +583,7 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 						scale := a.State.DockHeight() / defaultDockHeight
 						d := a.State.Drag
 						op := float32(0)
-						if d.Active() && d.Moved && d.Kind == DragMove && d.OverDeleteZone {
+						if d.Active() && d.IsDesktop == desktop && d.Moved && d.Kind == DragMove && d.OverDeleteZone {
 							op = 1
 						}
 						return s.Of(
@@ -516,7 +607,7 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 					compact := sz.Width < 720
 					ultra := sz.Width < 520
 					d := a.State.Drag
-					if d.Active() && d.Moved && d.Kind == DragMove && d.OverDeleteZone {
+					if d.Active() && d.IsDesktop == desktop && d.Moved && d.Kind == DragMove && d.OverDeleteZone {
 						return fmt.Sprintf("del|%s|%d", d.Orig.Label, d.Orig.RealStackCount())
 					}
 					return fmt.Sprintf("normal|%v|%v", compact, ultra)
@@ -696,7 +787,10 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 										if a.State.BoardAdjustMode {
 											a.SetBoardAdjustMode(false)
 										}
-										a.State.ToggleEditMode()
+						a.State.ToggleEditMode()
+										if a.State.EditMode && a.editingNoteItemID != "" {
+											a.endInlineNoteEdit()
+										}
 										a.applyBoardInteractivity()
 										a.syncAll()
 									},
@@ -914,7 +1008,7 @@ func (a *App) attachBoardDockMove(c *ui.Context, el ui.Element) {
 // renderSelectedSlotPopover renders a lightweight translucent action pill just
 // below (or above when near the bottom) the selected slot after a short dwell
 // in Edit Mode, offering quick Settings and red Delete actions.
-func (a *App) renderSelectedSlotPopover(c *ui.Context) {
+func (a *App) renderSelectedSlotPopover(c *ui.Context, isDesktop bool) {
 	t := tinadecui.CurrentTokens(c)
 
 	ui.Show(func() bool {
@@ -926,8 +1020,12 @@ func (a *App) renderSelectedSlotPopover(c *ui.Context) {
 		if id == "" || !a.State.EditMode || a.State.Drag.Active() || a.State.WidgetDrawerOpen || a.State.StackOverlaySlotID != "" {
 			return false
 		}
-		_, ok := a.State.SlotByID(id)
-		return ok
+		for _, sl := range a.State.SlotsFor(isDesktop) {
+			if sl.ID == id {
+				return true
+			}
+		}
+		return false
 	}, func() {
 		popBG := t.Panel.Alpha(0.95)
 		if a.State.SurfaceMaterial != tinadecui.SurfaceMaterialNone {
@@ -944,7 +1042,7 @@ func (a *App) renderSelectedSlotPopover(c *ui.Context) {
 				_ = a.slotsRevSig.Get()
 				_ = a.dockSig.Get()
 				lay, cw, ch := a.layoutFromContext(c)
-				sl, ok := a.State.SlotByID(id)
+				sl, ok := a.State.SlotByIDIn(isDesktop, id)
 				if !ok {
 					return s.Of(s.Position(s.Absolute), s.Opacity(0))
 				}
@@ -958,12 +1056,13 @@ func (a *App) renderSelectedSlotPopover(c *ui.Context) {
 				if cw > popW+24 && left+popW > cw-12 {
 					left = cw - 12 - popW
 				}
-				top := topBarHeight + sr.Y + sr.H + 10
-				maxBottom := topBarHeight + ch - 8
+				barH := a.State.StatusBarHeight()
+				top := barH + sr.Y + sr.H + 10
+				maxBottom := barH + ch - 8
 				if top+popH > maxBottom {
 					// Flip cleanly above the slot if near the Dock edge.
-					above := topBarHeight + sr.Y - popH - 10
-					if above >= topBarHeight+4 {
+					above := barH + sr.Y - popH - 10
+					if above >= barH+4 {
 						top = above
 					} else {
 						top = maxBottom - popH
@@ -1136,6 +1235,10 @@ func (a *App) renderGridCanvas(c *ui.Context, isDesktop bool) {
 			a.openWidgetDrawerAnimated(c)
 			return
 		}
+		if a.editingNoteItemID != "" {
+			a.endInlineNoteEdit()
+			return
+		}
 		if a.State.SelectedSlotID != "" {
 			a.selectSlotLive("")
 		}
@@ -1157,12 +1260,12 @@ func (a *App) renderGridCanvas(c *ui.Context, isDesktop bool) {
 		}
 	})
 	canvas.OnDragMove(func(p WidgetDragPayload, at ui.Point) {
-		a.State.UpdateWidgetDrop(p, at.X, at.Y-topBarHeight)
+		a.State.UpdateWidgetDropIn(isDesktop, p, at.X, at.Y-a.State.StatusBarHeight())
 		a.bumpDrag()
 		a.slotsRevSig.Set(a.slotsRevSig.Peek() + 1)
 	})
 	canvas.OnDrop(func(p WidgetDragPayload, at ui.Point) {
-		a.State.CommitWidgetDrop(p, at.X, at.Y-topBarHeight)
+		a.State.CommitWidgetDropIn(isDesktop, p, at.X, at.Y-a.State.StatusBarHeight())
 		a.syncAll()
 	})
 
@@ -1201,17 +1304,21 @@ func (a *App) renderGridCanvas(c *ui.Context, isDesktop bool) {
 		})
 
 		// Persistent spring-animated landing-zone indicator underneath lifted widgets.
-		a.renderLandingIndicator(c)
+		a.renderLandingIndicator(c, isDesktop)
 
 		// Keyed slot list retained across EVERY move, resize, reflow, selection, page turn, and config change.
 		ui.For(func() []string {
-			_ = a.slotIDsVerSig.Get()
-			return a.slotIDs
+			if isDesktop {
+				_ = a.slotIDsVerSig.Get()
+				return a.slotIDs
+			}
+			_ = a.boardSlotIDsVerSig.Get()
+			return a.boardSlotIDs
 		}, func(id string) string { return id }, func(id string) {
 			a.renderSlot(c, id, isDesktop)
 		})
 
-		// Calm empty state when the active page has zero slots (hide while peeking a ghost new page).
+		// Calm empty state when the active page/board has zero slots.
 		ui.Show(func() bool {
 			_ = a.slotsRevSig.Get()
 			_ = a.pageSig.Get()
@@ -1219,7 +1326,7 @@ func (a *App) renderGridCanvas(c *ui.Context, isDesktop bool) {
 			if isDesktop {
 				return len(a.State.PageSlots(a.State.ActivePage())) == 0
 			}
-			return len(a.State.PageSlots(0)) == 0
+			return len(a.State.BoardSlots) == 0
 		}, func() {
 			emptyTitle := "桌面已就绪"
 			emptySub := "进入编辑模式后打开底部「组件库」，将组件拖放到桌面上"
@@ -1272,8 +1379,8 @@ func (a *App) renderGridCanvas(c *ui.Context, isDesktop bool) {
 }
 
 // renderLandingIndicator draws a silky spring-gliding drop-zone highlight
-// underneath the actively dragged widget (either from desktop or Widget Library).
-func (a *App) renderLandingIndicator(c *ui.Context) {
+// underneath the actively dragged widget (scoped strictly to its owning mode).
+func (a *App) renderLandingIndicator(c *ui.Context, isDesktop bool) {
 	t := tinadecui.CurrentTokens(c)
 
 	ui.Show(func() bool {
@@ -1281,10 +1388,12 @@ func (a *App) renderLandingIndicator(c *ui.Context) {
 		_ = a.slotsRevSig.Get()
 		_ = a.pageEdgeSig.Get()
 		d := a.State.Drag
-		if d.Active() && a.State.DesktopPagePeekDX != 0 {
+		if d.Active() && d.IsDesktop == isDesktop && isDesktop && a.State.DesktopPagePeekDX != 0 {
 			return false
 		}
-		return a.State.DropPreview.Active || (d.Active() && d.Moved && d.MergeTargetID == "" && !d.OverDeleteZone)
+		dpActive := a.State.DropPreview.Active && a.State.DropPreview.IsDesktop == isDesktop
+		dragActive := d.Active() && d.IsDesktop == isDesktop && d.Moved && d.MergeTargetID == "" && !d.OverDeleteZone
+		return dpActive || dragActive
 	}, func() {
 		indicator := ui.Box().
 			IgnoreInput(true).
@@ -1479,7 +1588,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 			isDragging := d.Active() && d.SlotID == id && d.Moved
 			isMergeTarget := d.Active() && d.Moved && d.MergeTargetID == id
 			isStackSwiping := a.State.StackSwipeSlotID == id && a.State.StackSwipeDY != 0
-			isExpandedSource := a.State.StackOverlaySlotID == id && a.stackExpandedSig.Get()
+			isExpandedSource := a.State.StackOverlaySlotID == id && a.State.StackOverlayIsDesktop == isDesktop && a.stackExpandedSig.Get()
 			selected := a.State.EditMode && a.State.SelectedSlotID == id
 
 			var sr grid.Rect
@@ -1529,7 +1638,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 					sr.H = max(lay.CellSize, min(maxH, origRect.H+d.RawDY))
 				}
 			} else {
-				sl, ok := a.State.DisplaySlot(id)
+				sl, ok := a.State.DisplaySlotIn(isDesktop, id)
 				if !ok {
 					return s.Of(s.Position(s.Absolute), s.Opacity(0))
 				}
@@ -1581,7 +1690,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 
 	slotShell.Children(func() {
 		// Physical angled back-card layers sit as lower-Z siblings behind the front face card.
-		a.renderStackPeekLayers(c, t, id)
+		a.renderStackPeekLayers(c, t, id, isDesktop)
 
 		// Front interactive card face.
 		slot := ui.Box().
@@ -1598,7 +1707,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 				isDragging := d.Active() && d.SlotID == id && d.Moved
 				isMergeTarget := d.Active() && d.Moved && d.MergeTargetID == id
 				isStackSwiping := a.State.StackSwipeSlotID == id && a.State.StackSwipeDY != 0
-				isExpandedSource := a.State.StackOverlaySlotID == id && a.stackExpandedSig.Get()
+				isExpandedSource := a.State.StackOverlaySlotID == id && a.State.StackOverlayIsDesktop == isDesktop && a.stackExpandedSig.Get()
 				selected := a.State.EditMode && a.State.SelectedSlotID == id
 				tiltOn := a.State.StackTiltEnabled
 
@@ -1676,7 +1785,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 					} else {
 						cursor = s.CursorMove
 					}
-				} else if sl, ok := a.State.SlotByID(id); ok && sl.IsStack() {
+				} else if sl, ok := a.State.SlotByIDIn(isDesktop, id); ok && sl.IsStack() {
 					cursor = s.CursorPointer
 				}
 
@@ -1690,12 +1799,14 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 					}
 				}
 
-				pad := float32(tinadecui.Space(3))
+				pad := float32(10)
 				if sl, ok := a.State.DisplaySlot(id); ok {
-					lay, _, _ := a.layoutFromContext(c)
-					sr := lay.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
-					if sr.W > 0 && sr.H > 0 {
-						pad = clampf32(min(sr.W, sr.H)*0.075, 4, float32(tinadecui.Space(3)))
+					if sl.ActiveItem().IsAnyMarkdownNote() {
+						pad = 0
+					} else {
+						lay, _, _ := a.layoutFromContext(c)
+						sr := lay.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
+						pad = WidgetCardPad(sr.W, sr.H, false)
 					}
 				}
 				return s.Of(
@@ -1727,7 +1838,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 
 		// Mouse wheel scrolling flips cards cleanly inside any stacked slot.
 		slot.OnScroll(func(ev ui.ScrollEvent) bool {
-			sl, ok := a.State.SlotByID(id)
+			sl, ok := a.State.SlotByIDIn(isDesktop, id)
 			if !ok || !sl.IsStack() {
 				return false
 			}
@@ -1758,8 +1869,9 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 			// Pure product widget face: zero developer headers, layer badges, pixel readouts,
 			// or coordinate labels on desktop cards. Content is ALWAYS visible — scaling only
 			// changes its size proportionally to fit even ultra-dense grid cells.
+			// Allow interactive widgets (e.g. Markdown note checkboxes) to receive clicks in Browse Mode;
+			// non-interactive parts call IgnoreInput(true) so drag/swipe always owns the card.
 			ui.Box().
-				IgnoreInput(true).
 				Style(s.Of(
 					s.Grow(1),
 					s.Width(s.Fill),
@@ -1768,18 +1880,28 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 					s.Justify(s.Center),
 				)).
 				Children(func() {
+					// Outer DynamicOn keys STRICTLY on active item ID so the stack-flip
+					// Enter/Exit slide animation ONLY runs when flipping layers in a stack —
+					// NEVER when typing in a note, toggling settings, resizing, or toggling Edit Mode!
 					ui.DynamicOn(func() string {
 						_ = a.slotsRevSig.Get()
-						_ = a.widgetSettingsRevSig.Get()
-						lay, _, _ := a.layoutFromContext(c)
-						sl, ok := a.State.DisplaySlot(id)
+						sl, ok := a.State.DisplaySlotIn(isDesktop, id)
 						if !ok {
 							return ""
 						}
-						sr := lay.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
-						return fmt.Sprintf("%s|%d|%d|%.0f|%.0f", sl.ActiveItem().ID, sl.ColSpan, sl.RowSpan, sr.W, sr.H)
-					}, func(string) {
-						sl, ok := a.State.DisplaySlot(id)
+						it := sl.ActiveItem()
+						if it.IsRealWidget() {
+							return it.ID + "|real"
+						}
+						if it.Kind != "" && it.Kind != grid.StackItemKindEmpty {
+							return it.ID + "|missing"
+						}
+						return it.ID + "|placeholder"
+					}, func(faceKey string) {
+						if faceKey == "" {
+							return
+						}
+						sl, ok := a.State.DisplaySlotIn(isDesktop, id)
 						if !ok {
 							return
 						}
@@ -1788,17 +1910,27 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 							dir = -34
 						}
 						item := sl.ActiveItem()
-						if item.IsRealWidget() {
-							lay, _, _ := a.layoutFromContext(c)
-							sr := lay.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
-							pad := float32(tinadecui.Space(3))
-							if sr.W > 0 && sr.H > 0 {
-								pad = clampf32(min(sr.W, sr.H)*0.075, 4, float32(tinadecui.Space(3)))
-							}
-							innerW := max(float32(16), sr.W-pad*2)
-							innerH := max(float32(16), sr.H-pad*2)
+						itemID := item.ID
+						if !item.IsRealWidget() && item.Kind != "" && item.Kind != grid.StackItemKindEmpty {
 							ui.Box().
-								Key("face-" + item.ID).
+								Key("face-missing-" + itemID).
+								Style(s.Of(
+									s.Position(s.Absolute),
+									s.Left(0),
+									s.Right(0),
+									s.Top(0),
+									s.Bottom(0),
+									s.Align(s.Center),
+									s.Justify(s.Center),
+								)).
+								Children(func() {
+									a.renderMissingWidgetCard(t, item)
+								})
+							return
+						}
+						if item.IsRealWidget() {
+							ui.Box().
+								Key("face-" + itemID).
 								Style(s.Of(
 									s.Position(s.Absolute),
 									s.Left(0),
@@ -1812,7 +1944,46 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 									ui.Animate(&stackFaceTransition),
 								)).
 								Children(func() {
-									a.renderWidgetFace(c, t, item, sl.ColSpan, sl.RowSpan, innerW, innerH)
+									// Inner DynamicOn refreshes ONLY this slot in place with zero Enter/Exit replay.
+									// While typing inline inside a Markdown noticeboard, skip cfgRev updates so the
+									// TextArea keeps focus, IME composition, and undo history unbroken!
+									ui.DynamicOn(func() string {
+										_ = a.slotsRevSig.Get()
+										editID := ""
+										if a.editingNoteSig != nil {
+											editID = a.editingNoteSig.Get()
+										}
+										lay, _, _ := a.layoutFromContext(c)
+										cur, ok := a.State.DisplaySlotIn(isDesktop, id)
+										if !ok {
+											return ""
+										}
+										curItem := cur.ActiveItem()
+										isInlineEdit := editID != "" && editID == curItem.ID
+										cfgRev := 0
+										if !isInlineEdit {
+											cfgRev = a.slotConfigSig(id).Get()
+										}
+										sr := lay.SlotRect(cur.Col, cur.Row, cur.ColSpan, cur.RowSpan)
+										accent := curItem.ConfigString("accent", "")
+										return fmt.Sprintf("%s|%d|%d|%.0f|%.0f|%v|%v|%d|%s",
+											curItem.ID, cur.ColSpan, cur.RowSpan, sr.W, sr.H, a.State.EditMode, isInlineEdit, cfgRev, accent)
+									}, func(key string) {
+										if key == "" {
+											return
+										}
+										cur, ok := a.State.DisplaySlotIn(isDesktop, id)
+										if !ok {
+											return
+										}
+										curItem := cur.ActiveItem()
+										lay, _, _ := a.layoutFromContext(c)
+										sr := lay.SlotRect(cur.Col, cur.Row, cur.ColSpan, cur.RowSpan)
+										pad := WidgetCardPad(sr.W, sr.H, curItem.IsAnyMarkdownNote())
+										innerW := max(float32(16), sr.W-pad*2)
+										innerH := max(float32(16), sr.H-pad*2)
+										a.renderWidgetFace(c, t, curItem, cur.ColSpan, cur.RowSpan, innerW, innerH)
+									})
 								})
 							return
 						}
@@ -1821,14 +1992,11 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 							iconSVG = tinadecui.IconPlus
 						}
 						title := item.Label
-						if title == "" {
-							title = "空白组件"
-						}
-						if item.IsEmpty() {
+						if title == "" || item.IsEmpty() {
 							title = "空白组件"
 						}
 						ui.Column().
-							Key("face-" + item.ID).
+							Key("face-" + itemID).
 							Style(s.Of(
 								s.Position(s.Absolute),
 								s.Left(0),
@@ -1892,7 +2060,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 				})
 
 			// Vertical iOS Smart Stack capsule indicator along the right inner edge.
-			a.renderSlotStackDots(c, t, id)
+			a.renderSlotStackDots(c, t, id, isDesktop)
 
 		// Floating "松开叠放" badge sits on top of the DRAGGED card so it is never obscured.
 		ui.Show(func() bool {
@@ -1941,14 +2109,14 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 			if !a.State.EditMode {
 				return false
 			}
-			sl, ok := a.State.SlotByID(id)
+			sl, ok := a.State.SlotByIDIn(isDesktop, id)
 			return ok && !sl.IsResizeLocked()
 		}, func() {
 			// Edge handles appear ONLY on free-resize slots; proportional widgets
 			// (such as clocks) restrict resizing to the corner grip to preserve aspect ratio.
 			ui.Show(func() bool {
 				_ = a.slotsRevSig.Get()
-				sl, ok := a.State.SlotByID(id)
+				sl, ok := a.State.SlotByIDIn(isDesktop, id)
 				return ok && !sl.IsProportional()
 			}, func() {
 				rightHandle := ui.Box().
@@ -2059,10 +2227,10 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 // renderStackPeekLayers renders EVERY card in a stacked slot keyed by item.ID
 // so flipping physically shuffles the real cards forward & back around the deck
 // instead of twitching static background boxes in place.
-func (a *App) renderStackPeekLayers(c *ui.Context, t tinadecui.Tokens, id string) {
+func (a *App) renderStackPeekLayers(c *ui.Context, t tinadecui.Tokens, id string, isDesktop bool) {
 	ui.DynamicOn(func() string {
 		_ = a.slotsRevSig.Get()
-		sl, ok := a.State.SlotByID(id)
+		sl, ok := a.State.SlotByIDIn(isDesktop, id)
 		if !ok || !sl.IsStack() {
 			return "single"
 		}
@@ -2076,13 +2244,14 @@ func (a *App) renderStackPeekLayers(c *ui.Context, t tinadecui.Tokens, id string
 		if key == "single" {
 			return
 		}
-		sl, ok := a.State.SlotByID(id)
+		sl, ok := a.State.SlotByIDIn(isDesktop, id)
 		if !ok || !sl.IsStack() {
 			return
 		}
 		for _, item := range sl.EffectiveItems() {
 			itemID := item.ID
 			itemLabel := item.Label
+			isReal := item.IsRealWidget()
 			ui.Box().
 				Key("deck-" + itemID).
 				IgnoreInput(true).
@@ -2091,7 +2260,7 @@ func (a *App) renderStackPeekLayers(c *ui.Context, t tinadecui.Tokens, id string
 					_ = a.stackSwipeSig.Get()
 					_ = a.stackOverlaySig.Get()
 					_ = a.stackExpandedSig.Get()
-					cur, ok := a.State.SlotByID(id)
+					cur, ok := a.State.SlotByIDIn(isDesktop, id)
 					if !ok || !cur.IsStack() {
 						return s.Of(s.Position(s.Absolute), s.Opacity(0))
 					}
@@ -2111,7 +2280,7 @@ func (a *App) renderStackPeekLayers(c *ui.Context, t tinadecui.Tokens, id string
 					// Cyclic deck depth: 0 = front active card, 1 = next card right behind, 2 = further back, etc.
 					depth := (idx - active + n) % n
 					tiltOn := a.State.StackTiltEnabled
-					expandedHide := a.State.StackOverlaySlotID == id && a.stackExpandedSig.Get()
+					expandedHide := a.State.StackOverlaySlotID == id && a.State.StackOverlayIsDesktop == isDesktop && a.stackExpandedSig.Get()
 
 					var tilt, shiftX, liftY, op float32
 					scale := float32(1)
@@ -2207,7 +2376,10 @@ func (a *App) renderStackPeekLayers(c *ui.Context, t tinadecui.Tokens, id string
 					)
 				})).
 				Children(func() {
-					// Subtle top label edge so each card visibly trades places as you shuffle!
+					if isReal {
+						return
+					}
+					// Subtle top label edge for placeholder stacks so each card visibly trades places.
 					ui.Text(itemLabel).Style(s.Of(
 						s.FontSize(10),
 						s.FontWeight(s.Medium),
@@ -2220,10 +2392,10 @@ func (a *App) renderStackPeekLayers(c *ui.Context, t tinadecui.Tokens, id string
 }
 
 // renderSlotStackDots renders the sleek vertical capsule page indicator inside stacked slots.
-func (a *App) renderSlotStackDots(c *ui.Context, t tinadecui.Tokens, id string) {
+func (a *App) renderSlotStackDots(c *ui.Context, t tinadecui.Tokens, id string, isDesktop bool) {
 	ui.DynamicOn(func() string {
 		_ = a.slotsRevSig.Get()
-		sl, ok := a.State.SlotByID(id)
+		sl, ok := a.State.SlotByIDIn(isDesktop, id)
 		if !ok || !sl.IsStack() {
 			return "single"
 		}
@@ -2232,7 +2404,7 @@ func (a *App) renderSlotStackDots(c *ui.Context, t tinadecui.Tokens, id string) 
 		if stateKey == "single" {
 			return
 		}
-		sl, ok := a.State.SlotByID(id)
+		sl, ok := a.State.SlotByIDIn(isDesktop, id)
 		if !ok || !sl.IsStack() {
 			return
 		}
@@ -2306,6 +2478,11 @@ func (a *App) attachDragHandlers(c *ui.Context, el ui.Element, slotID string, ki
 				return
 			}
 			if !a.State.EditMode {
+				if a.editingNoteItemID != "" {
+					if sl, ok := a.State.SlotByID(slotID); ok && sl.ActiveItem().ID == a.editingNoteItemID {
+						return
+					}
+				}
 				browsePressed = true
 				browseAxis = 0
 				browseDownX, browseDownY = ev.Window.X, ev.Window.Y
@@ -2317,7 +2494,7 @@ func (a *App) attachDragHandlers(c *ui.Context, el ui.Element, slotID string, ki
 			}
 			a.selectSlotLive(slotID)
 			a.hideSelectedPopover()
-			sl, ok := a.State.SlotByID(slotID)
+			sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
 			if !ok {
 				return
 			}
@@ -2326,6 +2503,7 @@ func (a *App) attachDragHandlers(c *ui.Context, el ui.Element, slotID string, ki
 			a.State.Drag = DragState{
 				Kind:      kind,
 				SlotID:    slotID,
+				IsDesktop: isDesktop,
 				Orig:      sl,
 				Preview:   sl,
 				Valid:     true,
@@ -2391,12 +2569,12 @@ func (a *App) attachDragHandlers(c *ui.Context, el ui.Element, slotID string, ki
 				dy := ev.Window.Y - browseDownY
 				decision := a.desktopSwipeTracker.Resolve(30, 310, 1900, 1)
 				clearBrowseSwipe()
-				if sl, ok := a.State.SlotByID(slotID); ok && sl.IsStack() && kind == DragMove {
+				if sl, ok := a.State.SlotByIDIn(isDesktop, slotID); ok && sl.IsStack() && kind == DragMove {
 					if decision.Steps != 0 && math.Abs(float64(dy)) >= math.Abs(float64(dx))*0.8 {
 						a.State.StepStack(slotID, decision.Steps, true)
 						a.syncAll()
 					} else if math.Abs(float64(dx)) < 8 && math.Abs(float64(dy)) < 8 {
-						a.openStackOverlayAnimated(c, slotID)
+						a.openStackOverlayAnimated(c, slotID, isDesktop)
 					}
 				}
 				return
@@ -2461,7 +2639,7 @@ func (a *App) attachDragHandlers(c *ui.Context, el ui.Element, slotID string, ki
 			}
 			a.selectSlotLive(slotID)
 			a.hideSelectedPopover()
-			sl, ok := a.State.SlotByID(slotID)
+			sl, ok := a.State.SlotByIDIn(isDesktop, slotID)
 			if !ok {
 				return
 			}
@@ -2472,6 +2650,7 @@ func (a *App) attachDragHandlers(c *ui.Context, el ui.Element, slotID string, ki
 			a.State.Drag = DragState{
 				Kind:      kind,
 				SlotID:    slotID,
+				IsDesktop: isDesktop,
 				TouchID:   ev.ID,
 				Orig:      sl,
 				Preview:   sl,
@@ -2536,12 +2715,12 @@ func (a *App) attachDragHandlers(c *ui.Context, el ui.Element, slotID string, ki
 				a.desktopSwipeTracker.Add(dy)
 				decision := a.desktopSwipeTracker.Resolve(28, 300, 1850, 1)
 				clearBrowseSwipe()
-				if sl, ok := a.State.SlotByID(slotID); ok && sl.IsStack() && kind == DragMove {
+				if sl, ok := a.State.SlotByIDIn(isDesktop, slotID); ok && sl.IsStack() && kind == DragMove {
 					if decision.Steps != 0 && math.Abs(float64(dy)) >= math.Abs(float64(dx))*0.75 {
 						a.State.StepStack(slotID, decision.Steps, true)
 						a.syncAll()
 					} else if math.Abs(float64(dx)) < 8 && math.Abs(float64(dy)) < 8 {
-						a.openStackOverlayAnimated(c, slotID)
+						a.openStackOverlayAnimated(c, slotID, isDesktop)
 					}
 				}
 				return

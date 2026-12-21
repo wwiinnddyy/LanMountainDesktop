@@ -155,7 +155,7 @@ func (a *App) renderWidgetLibraryMain(c *ui.Context) {
 					s.Gap(tinadecui.Space(4)),
 				)).
 				Children(func() {
-					for _, spec := range BuiltInWidgets() {
+					for _, spec := range a.widgetRegistry().List() {
 						if cat != WidgetCatAll && spec.Category != cat {
 							continue
 						}

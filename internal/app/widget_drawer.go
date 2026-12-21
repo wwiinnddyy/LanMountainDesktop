@@ -50,7 +50,8 @@ var (
 
 func (a *App) widgetDrawerMetrics(c *ui.Context) (left, width, height, topY, bottomInset float32) {
 	lay, cw, ch := a.layoutFromContext(c)
-	winH := ch + topBarHeight + a.State.DockReserveHeight()
+	barH := a.State.StatusBarHeight()
+	winH := ch + barH + a.State.DockReserveHeight()
 	if winH <= 0 {
 		winH = 800
 	}
@@ -62,7 +63,7 @@ func (a *App) widgetDrawerMetrics(c *ui.Context) (left, width, height, topY, bot
 	if height > 438 {
 		height = 438
 	}
-	if maxH := winH - bottomInset - topBarHeight - 36; maxH > 260 && height > maxH {
+	if maxH := winH - bottomInset - barH - 36; maxH > 260 && height > maxH {
 		height = maxH
 	}
 	left = lay.OriginX
@@ -84,7 +85,7 @@ func (a *App) widgetDrawerMetrics(c *ui.Context) (left, width, height, topY, bot
 // the draggable hitBox stay strictly un-translated and un-scaled (ty=0, scale=1),
 // while the visual sheet chrome slides smoothly down when a widget is pulled out.
 // That guarantees 0.0 px finger-to-ghost drift throughout the entire pull.
-func (a *App) renderWidgetDrawer(c *ui.Context) {
+func (a *App) renderWidgetDrawer(c *ui.Context, isDesktop bool) {
 	t := tinadecui.CurrentTokens(c)
 
 	ui.Show(func() bool {
@@ -353,7 +354,7 @@ func (a *App) renderWidgetDrawer(c *ui.Context) {
 						icon  *ui.SVG
 						specs []WidgetSpec
 					}
-					allSpecs := BuiltInWidgets()
+					allSpecs := a.widgetRegistry().List()
 					sections := []drawerCatSection{
 						{id: WidgetCatTime, label: "时间", icon: iconClock},
 						{id: WidgetCatWeather, label: "天气", icon: iconPartly},
@@ -459,7 +460,7 @@ func (a *App) renderWidgetDrawer(c *ui.Context) {
 												)).
 												Children(func() {
 													for _, sp := range section.specs {
-														a.renderDrawerWidgetCard(c, t, sp)
+														a.renderDrawerWidgetCard(c, t, sp, isDesktop)
 													}
 												})
 										})
@@ -471,7 +472,7 @@ func (a *App) renderWidgetDrawer(c *ui.Context) {
 	})
 }
 
-func (a *App) renderDrawerWidgetCard(c *ui.Context, t tinadecui.Tokens, spec WidgetSpec) {
+func (a *App) renderDrawerWidgetCard(c *ui.Context, t tinadecui.Tokens, spec WidgetSpec, isDesktop bool) {
 	cardW := float32(396)
 	stageBG := t.Raised.Alpha(0.55)
 	if t.Dark {
@@ -586,7 +587,7 @@ func (a *App) renderDrawerWidgetCard(c *ui.Context, t tinadecui.Tokens, spec Wid
 								Size:    tinadecui.SizeSM,
 								Icon:    tinadecui.IconPlus,
 								OnClick: func() {
-									a.State.AddWidgetSlot(spec.Kind, spec.Name, variant.ColSpan, variant.RowSpan)
+									a.State.AddWidgetSlotIn(isDesktop, spec.Kind, spec.Name, variant.ColSpan, variant.RowSpan)
 									a.syncAll()
 								},
 							})
@@ -602,7 +603,7 @@ func (a *App) renderDrawerWidgetCard(c *ui.Context, t tinadecui.Tokens, spec Wid
 						s.Justify(s.Center),
 					)).
 					Children(func() {
-						a.renderPullablePreview(c, t, spec)
+						a.renderPullablePreview(c, t, spec, isDesktop)
 					})
 
 				// Size variant pills (morphs the preview card live; slides out on pull).
@@ -642,6 +643,14 @@ func (a *App) renderDrawerWidgetCard(c *ui.Context, t tinadecui.Tokens, spec Wid
 									s.Gap(6),
 								)).
 								Children(func() {
+									if !spec.Proportional && len(spec.Variants) <= 1 {
+										ui.Text("自由缩放 · 拖入后可自由拉伸任意边缘").Style(s.Of(
+											s.FontSize(t.Type.Meta),
+											s.TextColor(t.TextMuted),
+											s.SingleLine(true),
+										))
+										return
+									}
 									for i, v := range spec.Variants {
 										idx := i
 										tinadecui.TagPill(c, v.Label, idx == vIdx, func() {
@@ -669,7 +678,7 @@ func (a *App) drawerPreviewSize(variant WidgetVariant) (float32, float32) {
 	}
 }
 
-func (a *App) renderPullablePreview(c *ui.Context, t tinadecui.Tokens, spec WidgetSpec) {
+func (a *App) renderPullablePreview(c *ui.Context, t tinadecui.Tokens, spec WidgetSpec, isDesktop bool) {
 	shadowAlpha := float32(0.10)
 	if t.Dark {
 		shadowAlpha = 0.30
@@ -714,7 +723,7 @@ func (a *App) renderPullablePreview(c *ui.Context, t tinadecui.Tokens, spec Widg
 				return
 			}
 			a.widgetPullTracker.Reset(ev.Window.X)
-			a.State.BeginWidgetPull(payload, ev.Window.X, ev.Window.Y, pw, ph, false, 0)
+			a.State.BeginWidgetPullIn(isDesktop, payload, ev.Window.X, ev.Window.Y, pw, ph, false, 0)
 			a.bumpWidgetPull()
 		case ui.PointerMove:
 			if !a.State.WidgetPull.Active || a.State.WidgetPull.UseTouch {
@@ -769,7 +778,7 @@ func (a *App) renderPullablePreview(c *ui.Context, t tinadecui.Tokens, spec Widg
 			a.widgetPullAnchorX = b.X
 			a.widgetPullAnchorY = b.Y
 			a.widgetPullTracker.Reset(winX)
-			a.State.BeginWidgetPull(payload, winX, winY, pw, ph, true, ev.ID)
+			a.State.BeginWidgetPullIn(isDesktop, payload, winX, winY, pw, ph, true, ev.ID)
 			a.bumpWidgetPull()
 		case ui.TouchMoved:
 			if !a.State.WidgetPull.Active || !a.State.WidgetPull.UseTouch || a.State.WidgetPull.TouchID != ev.ID {
@@ -873,12 +882,12 @@ func (a *App) renderPullablePreview(c *ui.Context, t tinadecui.Tokens, spec Widg
 // renderWidgetPullGhost draws the lifted floating widget card centered dead on
 // the user's mouse or finger across the ENTIRE window while pulling out of the
 // bottom Widget Gallery drawer, morphing smoothly into the exact desktop grid size.
-func (a *App) renderWidgetPullGhost(c *ui.Context) {
+func (a *App) renderWidgetPullGhost(c *ui.Context, isDesktop bool) {
 	t := tinadecui.CurrentTokens(c)
 
 	ui.Show(func() bool {
 		_ = a.widgetPullSig.Get()
-		return a.State.WidgetPull.Active
+		return a.State.WidgetPull.Active && a.State.WidgetPull.IsDesktop == isDesktop
 	}, func() {
 		ghost := ui.Box().
 			IgnoreInput(true).

@@ -181,6 +181,12 @@ const StackItemKindWeatherHourly = "weather_hourly"
 // StackItemKindWeatherForecast marks the 3-day forecast weather widget (locked 2:1 ratio).
 const StackItemKindWeatherForecast = "weather_forecast"
 
+// StackItemKindMarkdownNote marks the square Markdown sticky note widget (locked 1:1 ratio).
+const StackItemKindMarkdownNote = "markdown_note"
+
+// StackItemKindMarkdownNoteWide marks the wide Markdown sticky note widget (locked 2:1 ratio).
+const StackItemKindMarkdownNoteWide = "markdown_note_wide"
+
 // StackItem represents a single card/widget layered inside a desktop Slot stack.
 // Config stores per-widget user settings (e.g. city, unit, 24-hour mode, visible options)
 // independently from global desktop preferences.
@@ -269,16 +275,37 @@ func (it StackItem) IsAnyClock() bool {
 	return it.IsClock() || it.IsAnalogClock() || it.IsWorldClock()
 }
 
+// IsAnyMarkdownNote reports whether item is any built-in Markdown sticky note style.
+func (it StackItem) IsAnyMarkdownNote() bool {
+	return it.Kind == StackItemKindMarkdownNote || it.Kind == StackItemKindMarkdownNoteWide
+}
+
+// Optional hooks populated by the host WidgetRegistry so external/plugin
+// widgets participate in real-widget chrome and aspect-ratio locking without
+// hardcoding kind lists inside internal/grid.
+var (
+	RealKindHook         func(kind string) bool
+	ProportionalKindHook func(kind string) bool
+)
+
 // IsRealWidget reports whether item renders a full product widget face
 // (without developer/demo card chrome).
 func (it StackItem) IsRealWidget() bool {
-	return it.IsAnyClock() || it.IsAnyWeather()
+	if RealKindHook != nil {
+		return RealKindHook(it.Kind)
+	}
+	return it.IsAnyClock() || it.IsAnyWeather() || it.IsAnyMarkdownNote()
 }
 
 // IsProportional reports whether this slot must preserve its aspect ratio when resized.
 // Time and weather widgets lock their ratio so free single-axis stretching cannot distort layouts.
+// Markdown sticky notes resize freely to any width×height ratio.
 func (s Slot) IsProportional() bool {
-	return s.ActiveItem().IsRealWidget()
+	it := s.ActiveItem()
+	if ProportionalKindHook != nil {
+		return ProportionalKindHook(it.Kind)
+	}
+	return it.IsAnyClock() || it.IsAnyWeather()
 }
 
 // ProportionalBase returns the reduced integer aspect ratio (baseW, baseH) and the

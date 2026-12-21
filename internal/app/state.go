@@ -136,14 +136,15 @@ func (k DragKind) IsResize() bool {
 
 // DragState tracks an active mouse, pen, or touch move/resize gesture on a desktop slot.
 type DragState struct {
-	Kind          DragKind
-	SlotID        string
-	TouchID       uint64 // non-zero when owned by a touchscreen finger (ui.Touch.ID)
-	Orig          grid.Slot
-	Preview       grid.Slot
-	Arranged      []grid.Slot // live mobile-style neighbor arrangement preview
-	MergeTargetID  string // non-empty when hovering over another slot's center to stack
-	OverDeleteZone bool   // true while dragging a slot into the bottom Dock delete zone
+	Kind           DragKind
+	SlotID         string
+	IsDesktop      bool   // true when dragging inside Desktop Mode (State.Slots); false for Board Mode (State.BoardSlots)
+	TouchID        uint64 // non-zero when owned by a touchscreen finger (ui.Touch.ID)
+	Orig           grid.Slot
+	Preview        grid.Slot
+	Arranged       []grid.Slot // live mobile-style neighbor arrangement preview
+	MergeTargetID  string      // non-empty when hovering over another slot's center to stack
+	OverDeleteZone bool        // true while dragging a slot into the bottom Dock delete zone
 	Valid          bool
 	Moved          bool
 	RawDX          float32 // continuous pointer/finger delta in DIPs for 1:1 follow
@@ -165,30 +166,41 @@ const (
 	SettingsSectionGrid       = "grid"
 	SettingsSectionWindow     = "window"
 	SettingsSectionBars       = "bars"
+	SettingsSectionWeather    = "weather"
 	SettingsSectionAppearance = "appearance"
+	SettingsSectionPlugins    = "plugins"
 	SettingsSectionSlot       = "slot"
 )
 
 // FlyingCardState animates a detached card flying smoothly from the expanded
 // stack overlay straight into its newly assigned desktop grid slot.
 type FlyingCardState struct {
-	ID     string
-	Label  string
-	Kind   string
-	From   grid.Rect
-	To     grid.Rect
-	Radius float32
-	Landed bool
+	ID        string
+	IsDesktop bool
+	Label     string
+	Kind      string
+	ColSpan   int
+	RowSpan   int
+	Item      grid.StackItem
+	From      grid.Rect
+	To        grid.Rect
+	Radius    float32
+	Landed    bool
 }
 
 // State holds the desktop grid foundation state, stacks, and appearance preferences.
+// BoardSlots (Board Mode) and Slots (Desktop Mode) are strictly independent arrays
+// with globally unique IDs ("board-slot-N" vs "slot-N") so moving, resizing, adding,
+// or deleting widgets in one mode never mutates the other.
 type State struct {
 	Grid                grid.Config
-	Slots               []grid.Slot
+	Slots               []grid.Slot // Desktop Mode multi-page widget layout
+	BoardSlots          []grid.Slot // Board Mode independent single-board widget layout
 	SelectedSlotID      string
-	StackOverlaySlotID  string    // non-empty when the frosted Stack Expansion Carousel is open
-	StackOverlayOrigin  grid.Rect // desktop slot rect in window DIPs for hero-origin expansion
-	StackOverlayClosing bool      // true while cards animate back into the desktop slot
+	StackOverlaySlotID    string    // non-empty when the frosted Stack Expansion Carousel is open
+	StackOverlayIsDesktop bool      // true when opened from Desktop Mode (Slots); false for Board Mode (BoardSlots)
+	StackOverlayOrigin    grid.Rect // desktop slot rect in window DIPs for hero-origin expansion
+	StackOverlayClosing   bool      // true while cards animate back into the desktop slot
 	CarouselDragDX      float32   // live horizontal swipe delta in the Stack Expansion Carousel
 	CarouselDragVel     float32   // live horizontal drag velocity (DIP/s) for dynamic card tilt
 	CarouselImpulse     float32   // last flick impulse [-1, 1]
@@ -244,42 +256,125 @@ type State struct {
 	WallpaperDim       float32
 	DockSize           float32
 	StatusBar          grid.StatusBarConfig
+	Weather            grid.WeatherConfig
+	DisabledPlugins    []string
 	SurfaceMaterial    tinadecui.SurfaceMaterial
 	BodyFontSize       float32
 	ToastMessage       string
 	layoutPath         string
 }
 
-// NewState returns the initial desktop grid state.
+// cloneSlotsWithPrefix deep-copies a slice of slots (including items and config maps)
+// and gives each slot and item a globally unique ID prefixed with prefix.
+func cloneSlotsWithPrefix(src []grid.Slot, prefix string) []grid.Slot {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]grid.Slot, len(src))
+	for i, sl := range src {
+		c := sl
+		if prefix != "" && !hasPrefix(c.ID, prefix) {
+			c.ID = prefix + c.ID
+		}
+		if prefix == "board-" {
+			c.Page = 0
+		}
+		if len(sl.Items) > 0 {
+			c.Items = make([]grid.StackItem, len(sl.Items))
+			for j, it := range sl.Items {
+				ic := it
+				if prefix != "" && ic.ID != "" && !hasPrefix(ic.ID, prefix) {
+					ic.ID = prefix + ic.ID
+				}
+				if len(it.Config) > 0 {
+					ic.Config = make(map[string]string, len(it.Config))
+					for k, v := range it.Config {
+						ic.Config[k] = v
+					}
+				}
+				c.Items[j] = ic
+			}
+		}
+		out[i] = c
+	}
+	return out
+}
+
+func hasPrefix(s, p string) bool {
+	return len(s) >= len(p) && s[:len(p)] == p
+}
+
+func cleanLegacyEmptyLayers(slots []grid.Slot) {
+	for i := range slots {
+		if slots[i].EmptyItemIndex() >= 0 && slots[i].RealStackCount() == 1 {
+			kept := make([]grid.StackItem, 0, len(slots[i].Items))
+			for _, it := range slots[i].Items {
+				if !it.IsEmpty() {
+					kept = append(kept, it)
+				}
+			}
+			slots[i].Items = kept
+			slots[i].ActiveIndex = 0
+		}
+	}
+}
+
+func reflowByPage(lay grid.Layout, slots []grid.Slot, pageCount int) []grid.Slot {
+	if pageCount < 1 {
+		pageCount = 1
+	}
+	out := make([]grid.Slot, 0, len(slots))
+	for p := 0; p < pageCount; p++ {
+		var pageSlice []grid.Slot
+		for _, sl := range slots {
+			if sl.Page == p {
+				pageSlice = append(pageSlice, sl)
+			}
+		}
+		if len(pageSlice) > 0 {
+			out = append(out, lay.Reflow(pageSlice)...)
+		}
+	}
+	return out
+}
+
+// NewState returns the initial desktop grid state with independent starter layouts
+// for Desktop Mode (Slots) and Board Mode (BoardSlots).
 func NewState() *State {
 	slots := grid.DefaultSlots()
-	return &State{
-		Grid:            grid.DefaultConfig(),
-		Slots:           slots,
-		nextSlotSeq:     len(slots) + 1,
-		nextItemSeq:     10,
-		CanvasW:          defaultCanvasW,
-		CanvasH:          defaultCanvasH,
+	boardSlots := cloneSlotsWithPrefix(slots, "board-")
+	st := &State{
+		Grid:                   grid.DefaultConfig(),
+		Slots:                  slots,
+		BoardSlots:             boardSlots,
+		nextSlotSeq:            len(slots) + 1,
+		nextItemSeq:            10,
+		CanvasW:                defaultCanvasW,
+		CanvasH:                defaultCanvasH,
 		DesktopPageCount:       1,
 		DesktopPage:            0,
 		DesktopTempCreatedPage: -1,
 		EditMode:               false,
-		SettingsSection:  SettingsSectionGrid,
-		WidgetDrawerCat:  WidgetCatAll,
-		DarkMode:         false,
-		LogoStyle:        resources.LogoLayered,
-		StackTiltEnabled: true,
-		Vibrancy:         VibrancyOpaque,
-		WindowMode:       WindowModeWindowed,
-		AlwaysOnTop:      false,
-		WallpaperBlur:    0,
-		WallpaperDim:     0.12,
-		DockSize:         defaultDockHeight,
-		StatusBar:        grid.DefaultStatusBarConfig(),
-		SurfaceMaterial:  tinadecui.SurfaceMaterialNone,
-		BodyFontSize:     tinadecui.FontBody,
-		InteractiveCount: map[string]int{},
+		SettingsSection:        SettingsSectionGrid,
+		WidgetDrawerCat:        WidgetCatAll,
+		DarkMode:               false,
+		LogoStyle:              resources.LogoLayered,
+		StackTiltEnabled:       true,
+		Vibrancy:               VibrancyOpaque,
+		WindowMode:             WindowModeWindowed,
+		AlwaysOnTop:            false,
+		WallpaperBlur:          0,
+		WallpaperDim:           0.12,
+		DockSize:               defaultDockHeight,
+		StatusBar:              grid.DefaultStatusBarConfig(),
+		Weather:                grid.DefaultWeatherConfig(),
+		SurfaceMaterial:        tinadecui.SurfaceMaterialNone,
+		BodyFontSize:           tinadecui.FontBody,
+		InteractiveCount:       map[string]int{},
 	}
+	st.nextSlotSeq = st.computeNextSeq()
+	st.nextItemSeq = st.computeNextItemSeq()
+	return st
 }
 
 // CurrentLayout computes the active 1:1 square grid layout for the live canvas size.
@@ -331,35 +426,38 @@ func (s *State) EnableDefaultPersistence() error {
 		s.DesktopPageCount = maxPage + 1
 	}
 	lay := s.CurrentLayout()
-	reflowedAll := make([]grid.Slot, 0, len(snap.Slots))
-	for p := 0; p < s.DesktopPageCount; p++ {
-		var pageSlice []grid.Slot
-		for _, sl := range snap.Slots {
-			if sl.Page == p {
-				pageSlice = append(pageSlice, sl)
-			}
-		}
-		if len(pageSlice) > 0 {
-			reflowedAll = append(reflowedAll, lay.Reflow(pageSlice)...)
-		}
-	}
-	s.Slots = reflowedAll
+	s.Slots = reflowByPage(lay, snap.Slots, s.DesktopPageCount)
 	if s.DesktopPage >= s.DesktopPageCount {
 		s.DesktopPage = s.DesktopPageCount - 1
 	}
-	// Clean any legacy auto-generated companion "empty" layer left behind on
-	// single real widgets by older resize behavior so they stay single-layer.
-	for i := range s.Slots {
-		if s.Slots[i].EmptyItemIndex() >= 0 && s.Slots[i].RealStackCount() == 1 {
-			kept := make([]grid.StackItem, 0, len(s.Slots[i].Items))
-			for _, it := range s.Slots[i].Items {
-				if !it.IsEmpty() {
-					kept = append(kept, it)
+	cleanLegacyEmptyLayers(s.Slots)
+
+	// Load independent Board Mode slots when present; otherwise seed from Desktop Page 0
+	// so existing layout.json users seamlessly keep their widgets in both modes.
+	if snap.BoardSlots != nil {
+		boardRaw := make([]grid.Slot, len(snap.BoardSlots))
+		copy(boardRaw, snap.BoardSlots)
+		for i := range boardRaw {
+			boardRaw[i].Page = 0
+			if !hasPrefix(boardRaw[i].ID, "board-") {
+				boardRaw[i].ID = "board-" + boardRaw[i].ID
+			}
+			for j := range boardRaw[i].Items {
+				if boardRaw[i].Items[j].ID != "" && !hasPrefix(boardRaw[i].Items[j].ID, "board-") {
+					boardRaw[i].Items[j].ID = "board-" + boardRaw[i].Items[j].ID
 				}
 			}
-			s.Slots[i].Items = kept
-			s.Slots[i].ActiveIndex = 0
 		}
+		s.BoardSlots = lay.Reflow(boardRaw)
+		cleanLegacyEmptyLayers(s.BoardSlots)
+	} else {
+		var page0 []grid.Slot
+		for _, sl := range s.Slots {
+			if sl.Page == 0 {
+				page0 = append(page0, sl)
+			}
+		}
+		s.BoardSlots = cloneSlotsWithPrefix(page0, "board-")
 	}
 	s.LogoStyle = resources.ParseLogoStyle(snap.LogoStyle)
 	switch snap.Vibrancy {
@@ -413,6 +511,20 @@ func (s *State) EnableDefaultPersistence() error {
 	} else {
 		s.StatusBar = grid.DefaultStatusBarConfig()
 	}
+	if snap.Weather != nil && snap.Weather.City != "" {
+		w := *snap.Weather
+		if w.Unit != "F" {
+			w.Unit = "C"
+		}
+		s.Weather = w
+	} else {
+		s.Weather = grid.DefaultWeatherConfig()
+	}
+	if len(snap.DisabledPlugins) > 0 {
+		s.DisabledPlugins = append([]string(nil), snap.DisabledPlugins...)
+	} else {
+		s.DisabledPlugins = nil
+	}
 	s.nextSlotSeq = s.computeNextSeq()
 	s.nextItemSeq = s.computeNextItemSeq()
 	return nil
@@ -424,9 +536,15 @@ func (s *State) SaveLayout() {
 		return
 	}
 	sb := s.StatusBar
+	wc := s.Weather
+	boardOut := s.BoardSlots
+	if boardOut == nil {
+		boardOut = []grid.Slot{}
+	}
 	_ = grid.SaveTo(s.layoutPath, grid.Snapshot{
 		Config:           s.Grid,
 		Slots:            s.Slots,
+		BoardSlots:       boardOut,
 		LogoStyle:        string(s.LogoStyle),
 		Vibrancy:         s.Vibrancy.String(),
 		DarkMode:         s.DarkMode,
@@ -443,31 +561,92 @@ func (s *State) SaveLayout() {
 		WallpaperDim:     s.WallpaperDim,
 		DockSize:         s.DockHeight(),
 		StatusBar:        &sb,
+		Weather:          &wc,
+		DisabledPlugins:  s.DisabledPlugins,
 	})
 }
 
 func (s *State) computeNextSeq() int {
-	maxSeq := len(s.Slots)
-	for _, sl := range s.Slots {
-		var n int
-		if _, err := fmt.Sscanf(sl.ID, "slot-%d", &n); err == nil && n > maxSeq {
-			maxSeq = n
+	maxSeq := max(len(s.Slots), len(s.BoardSlots))
+	scan := func(list []grid.Slot) {
+		for _, sl := range list {
+			id := sl.ID
+			if hasPrefix(id, "board-") {
+				id = id[len("board-"):]
+			}
+			var n int
+			if _, err := fmt.Sscanf(id, "slot-%d", &n); err == nil && n > maxSeq {
+				maxSeq = n
+			}
 		}
 	}
+	scan(s.Slots)
+	scan(s.BoardSlots)
 	return maxSeq + 1
 }
 
 func (s *State) computeNextItemSeq() int {
 	maxSeq := 10
-	for _, sl := range s.Slots {
-		for _, item := range sl.EffectiveItems() {
-			var slotNum, itemNum int
-			if _, err := fmt.Sscanf(item.ID, "slot-%d-item-%d", &slotNum, &itemNum); err == nil && itemNum > maxSeq {
-				maxSeq = itemNum
+	scan := func(list []grid.Slot) {
+		for _, sl := range list {
+			for _, item := range sl.EffectiveItems() {
+				id := item.ID
+				if hasPrefix(id, "board-") {
+					id = id[len("board-"):]
+				}
+				var slotNum, itemNum int
+				if _, err := fmt.Sscanf(id, "slot-%d-item-%d", &slotNum, &itemNum); err == nil && itemNum > maxSeq {
+					maxSeq = itemNum
+				}
 			}
 		}
 	}
+	scan(s.Slots)
+	scan(s.BoardSlots)
 	return maxSeq + 1
+}
+
+func (s *State) slotsPtr(isDesktop bool) *[]grid.Slot {
+	if isDesktop {
+		return &s.Slots
+	}
+	return &s.BoardSlots
+}
+
+// SlotsFor returns the independent slot slice for Desktop Mode (isDesktop=true)
+// or Board Mode (isDesktop=false).
+func (s *State) SlotsFor(isDesktop bool) []grid.Slot {
+	if isDesktop {
+		return s.Slots
+	}
+	return s.BoardSlots
+}
+
+// slotPtrAndSlice locates slot id across both Desktop Mode and Board Mode arrays.
+func (s *State) slotPtrAndSlice(id string) (*[]grid.Slot, int, bool) {
+	if id == "" {
+		return nil, -1, false
+	}
+	for i := range s.Slots {
+		if s.Slots[i].ID == id {
+			return &s.Slots, i, true
+		}
+	}
+	for i := range s.BoardSlots {
+		if s.BoardSlots[i].ID == id {
+			return &s.BoardSlots, i, false
+		}
+	}
+	return nil, -1, false
+}
+
+func (s *State) nextSlotIDFor(isDesktop bool) string {
+	seq := s.nextSlotSeq
+	s.nextSlotSeq++
+	if isDesktop {
+		return fmt.Sprintf("slot-%d", seq)
+	}
+	return fmt.Sprintf("board-slot-%d", seq)
 }
 
 // SlotRadius returns the TinadecUI corner radius DIP matching the active RadiusPreset.
@@ -482,17 +661,13 @@ func (s *State) SlotRadius() float32 {
 	}
 }
 
-// SelectedSlot returns a pointer to the currently selected slot, or nil if none.
+// SelectedSlot returns a pointer to the currently selected slot across either mode, or nil if none.
 func (s *State) SelectedSlot() *grid.Slot {
-	if s.SelectedSlotID == "" {
+	list, idx, _ := s.slotPtrAndSlice(s.SelectedSlotID)
+	if list == nil || idx < 0 {
 		return nil
 	}
-	for i := range s.Slots {
-		if s.Slots[i].ID == s.SelectedSlotID {
-			return &s.Slots[i]
-		}
-	}
-	return nil
+	return &(*list)[idx]
 }
 
 // SelectSlot sets the active slot selection (empty clears selection).
@@ -540,21 +715,25 @@ func (s *State) ToggleShowCoords() {
 	s.SaveLayout()
 }
 
-// UpdateGrid applies fn to the grid config, normalizes bounds, reflows slots, and persists.
+// UpdateGrid applies fn to the grid config, normalizes bounds, reflows both modes independently, and persists.
 func (s *State) UpdateGrid(fn func(*grid.Config)) {
 	fn(&s.Grid)
 	s.Grid = s.Grid.Normalized()
-	s.Slots = s.CurrentLayout().Reflow(s.Slots)
+	lay := s.CurrentLayout()
+	s.Slots = reflowByPage(lay, s.Slots, s.DesktopPageCount)
+	s.BoardSlots = lay.Reflow(s.BoardSlots)
 	if s.SelectedSlot() == nil {
 		s.SelectedSlotID = ""
 	}
 	s.SaveLayout()
 }
 
-// ApplyPreset applies a named built-in grid preset while preserving existing slots via reflow.
+// ApplyPreset applies a named built-in grid preset while preserving existing slots via reflow in both modes.
 func (s *State) ApplyPreset(p grid.Preset) {
 	s.Grid = p.Config.Normalized()
-	s.Slots = s.CurrentLayout().Reflow(s.Slots)
+	lay := s.CurrentLayout()
+	s.Slots = reflowByPage(lay, s.Slots, s.DesktopPageCount)
+	s.BoardSlots = lay.Reflow(s.BoardSlots)
 	if s.SelectedSlot() == nil {
 		s.SelectedSlotID = ""
 	}
@@ -562,23 +741,40 @@ func (s *State) ApplyPreset(p grid.Preset) {
 	s.SaveLayout()
 }
 
-// ResetGrid restores default grid parameters and starter slots.
+// ResetGrid restores default grid parameters and starter slots for both modes.
 func (s *State) ResetGrid() {
 	s.Grid = grid.DefaultConfig()
-	s.Slots = s.CurrentLayout().Reflow(grid.DefaultSlots())
+	lay := s.CurrentLayout()
+	defaults := lay.Reflow(grid.DefaultSlots())
+	s.Slots = defaults
+	s.BoardSlots = cloneSlotsWithPrefix(defaults, "board-")
+	s.DesktopPageCount = 1
+	s.DesktopPage = 0
 	s.nextSlotSeq = s.computeNextSeq()
+	s.nextItemSeq = s.computeNextItemSeq()
 	s.SelectedSlotID = ""
 	s.Drag = DragState{}
 	s.ToastMessage = "已恢复默认网格与占位插槽"
 	s.SaveLayout()
 }
 
-// ClearSlots removes every placeholder slot from the desktop canvas.
+// ClearSlots removes every placeholder slot from the Desktop Mode canvas.
 func (s *State) ClearSlots() {
-	s.Slots = nil
-	s.SelectedSlotID = ""
+	s.ClearSlotsIn(true)
+}
+
+// ClearSlotsIn removes every slot from the specified mode only.
+func (s *State) ClearSlotsIn(isDesktop bool) {
+	*s.slotsPtr(isDesktop) = nil
+	if s.SelectedSlot() == nil {
+		s.SelectedSlotID = ""
+	}
 	s.Drag = DragState{}
-	s.ToastMessage = "已清空桌面插槽"
+	if isDesktop {
+		s.ToastMessage = "已清空桌面组件"
+	} else {
+		s.ToastMessage = "已清空看板组件"
+	}
 	s.SaveLayout()
 }
 
@@ -636,10 +832,11 @@ func (s *State) insertSlot(col, row, colSpan, rowSpan int) grid.Slot {
 
 // UpdateSelectedSlot applies fn to a copy of the selected slot and commits if collision-free.
 func (s *State) UpdateSelectedSlot(fn func(*grid.Slot)) bool {
-	cur := s.SelectedSlot()
-	if cur == nil {
+	list, idx, isDesktop := s.slotPtrAndSlice(s.SelectedSlotID)
+	if list == nil || idx < 0 {
 		return false
 	}
+	cur := &(*list)[idx]
 	lay := s.CurrentLayout()
 	cand := *cur
 	fn(&cand)
@@ -654,7 +851,7 @@ func (s *State) UpdateSelectedSlot(fn func(*grid.Slot)) bool {
 			return false
 		}
 	}
-	if !lay.CanPlace(cand, s.Slots, cur.ID) {
+	if !lay.CanPlace(cand, s.PageSlotsIn(isDesktop, cand.Page), cur.ID) {
 		s.ToastMessage = "目标位置与其他插槽重叠"
 		return false
 	}
@@ -666,10 +863,11 @@ func (s *State) UpdateSelectedSlot(fn func(*grid.Slot)) bool {
 // SetSelectedSlotSize switches the selected slot to an explicit preset size
 // (e.g. 2×1, 2×2, 4×2) while respecting stack resize-lock and collision checks.
 func (s *State) SetSelectedSlotSize(colSpan, rowSpan int) bool {
-	cur := s.SelectedSlot()
-	if cur == nil {
+	list, idx, isDesktop := s.slotPtrAndSlice(s.SelectedSlotID)
+	if list == nil || idx < 0 {
 		return false
 	}
+	cur := &(*list)[idx]
 	if cur.IsResizeLocked() {
 		s.ToastMessage = "叠放状态下无法调整尺寸，请先拆出为单个组件"
 		return false
@@ -689,7 +887,7 @@ func (s *State) SetSelectedSlotSize(colSpan, rowSpan int) bool {
 		s.ToastMessage = fmt.Sprintf("当前网格放不下 %d×%d，请调大网格密度", colSpan, rowSpan)
 		return false
 	}
-	if !lay.CanPlace(cand, s.Slots, cur.ID) {
+	if !lay.CanPlace(cand, s.PageSlotsIn(isDesktop, cand.Page), cur.ID) {
 		s.ToastMessage = fmt.Sprintf("目标 %d×%d 与其他组件重叠，请先腾出空位", colSpan, rowSpan)
 		return false
 	}
@@ -709,35 +907,32 @@ func (s *State) DuplicateSelectedSlot() bool {
 	return ok
 }
 
-// RemoveSlot deletes the slot with the given id and persists the updated layout.
+// RemoveSlot deletes the slot with the given id from its owning mode and persists the updated layout.
 func (s *State) RemoveSlot(slotID string) bool {
-	if slotID == "" {
+	list, idx, _ := s.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 {
 		return false
 	}
-	for i := range s.Slots {
-		if s.Slots[i].ID == slotID {
-			sl := s.Slots[i]
-			label := sl.Label
-			n := sl.RealStackCount()
-			if s.StackOverlaySlotID == slotID {
-				s.StackOverlaySlotID = ""
-				s.StackOverlayClosing = false
-			}
-			s.Slots = append(s.Slots[:i], s.Slots[i+1:]...)
-			if s.SelectedSlotID == slotID {
-				s.SelectedSlotID = ""
-			}
-			s.Drag = DragState{}
-			if n > 1 {
-				s.ToastMessage = fmt.Sprintf("已删除叠层「%s」（含 %d 个组件）", label, n)
-			} else {
-				s.ToastMessage = "已删除「" + label + "」"
-			}
-			s.SaveLayout()
-			return true
-		}
+	slots := *list
+	sl := slots[idx]
+	label := sl.Label
+	n := sl.RealStackCount()
+	if s.StackOverlaySlotID == slotID {
+		s.StackOverlaySlotID = ""
+		s.StackOverlayClosing = false
 	}
-	return false
+	*list = append(slots[:idx], slots[idx+1:]...)
+	if s.SelectedSlotID == slotID {
+		s.SelectedSlotID = ""
+	}
+	s.Drag = DragState{}
+	if n > 1 {
+		s.ToastMessage = fmt.Sprintf("已删除叠层「%s」（含 %d 个组件）", label, n)
+	} else {
+		s.ToastMessage = "已删除「" + label + "」"
+	}
+	s.SaveLayout()
+	return true
 }
 
 // RemoveSelectedSlot deletes the currently selected slot.
@@ -745,7 +940,7 @@ func (s *State) RemoveSelectedSlot() bool {
 	return s.RemoveSlot(s.SelectedSlotID)
 }
 
-// slotIndex returns the slice index of slot id, or -1 if absent.
+// slotIndex returns the slice index of slot id within Desktop Mode Slots, or -1 if absent.
 func (s *State) slotIndex(id string) int {
 	for i := range s.Slots {
 		if s.Slots[i].ID == id {
@@ -755,18 +950,19 @@ func (s *State) slotIndex(id string) int {
 	return -1
 }
 
-// MergeSlots stacks all items from sourceID onto the top of targetID and removes sourceID.
+// MergeSlots stacks all items from sourceID onto the top of targetID (within the same mode) and removes sourceID.
 func (s *State) MergeSlots(sourceID, targetID string) bool {
 	if sourceID == "" || targetID == "" || sourceID == targetID {
 		return false
 	}
-	srcIdx := s.slotIndex(sourceID)
-	dstIdx := s.slotIndex(targetID)
-	if srcIdx < 0 || dstIdx < 0 {
+	srcList, srcIdx, srcDesktop := s.slotPtrAndSlice(sourceID)
+	dstList, dstIdx, dstDesktop := s.slotPtrAndSlice(targetID)
+	if srcList == nil || dstList == nil || srcIdx < 0 || dstIdx < 0 || srcDesktop != dstDesktop {
 		return false
 	}
-	src := s.Slots[srcIdx]
-	dst := s.Slots[dstIdx]
+	slots := *dstList
+	src := slots[srcIdx]
+	dst := slots[dstIdx]
 	if src.ColSpan != dst.ColSpan || src.RowSpan != dst.RowSpan {
 		s.ToastMessage = fmt.Sprintf("仅相同尺寸的组件可以叠放（%d×%d ≠ %d×%d）", src.ColSpan, src.RowSpan, dst.ColSpan, dst.RowSpan)
 		return false
@@ -787,10 +983,10 @@ func (s *State) MergeSlots(sourceID, targetID string) bool {
 		dst.ActiveIndex = len(dst.Items) - 1
 		s.ToastMessage = fmt.Sprintf("已叠放至 %s（共 %d 层）", dst.Label, len(dst.Items))
 	}
-	s.Slots[dstIdx] = dst
+	slots[dstIdx] = dst
 
 	// Remove source slot safely.
-	s.Slots = append(s.Slots[:srcIdx], s.Slots[srcIdx+1:]...)
+	*dstList = append(slots[:srcIdx], slots[srcIdx+1:]...)
 	s.SelectedSlotID = dst.ID
 	s.StackSlideDir = 1
 	s.SaveLayout()
@@ -799,32 +995,34 @@ func (s *State) MergeSlots(sourceID, targetID string) bool {
 
 // AddItemToStack appends a new card into slotID's stack and focuses it.
 func (s *State) AddItemToStack(slotID string) (grid.StackItem, bool) {
-	idx := s.slotIndex(slotID)
-	if idx < 0 {
+	list, idx, _ := s.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 {
 		return grid.StackItem{}, false
 	}
-	s.Slots[idx].EnsureItems()
+	slots := *list
+	slots[idx].EnsureItems()
 	seq := s.nextItemSeq
 	s.nextItemSeq++
 	item := grid.StackItem{
 		ID:    fmt.Sprintf("%s-item-%d", slotID, seq),
-		Label: fmt.Sprintf("叠层卡片 %02d", len(s.Slots[idx].Items)+1),
+		Label: fmt.Sprintf("叠层卡片 %02d", len(slots[idx].Items)+1),
 	}
-	s.Slots[idx].Items = append(s.Slots[idx].Items, item)
-	s.Slots[idx].ActiveIndex = len(s.Slots[idx].Items) - 1
+	slots[idx].Items = append(slots[idx].Items, item)
+	slots[idx].ActiveIndex = len(slots[idx].Items) - 1
 	s.StackSlideDir = 1
-	s.ToastMessage = fmt.Sprintf("已添加到 %s（共 %d 层）", s.Slots[idx].Label, len(s.Slots[idx].Items))
+	s.ToastMessage = fmt.Sprintf("已添加到 %s（共 %d 层）", slots[idx].Label, len(slots[idx].Items))
 	s.SaveLayout()
 	return item, true
 }
 
 // RemoveStackItem removes one item from slotID. Removing the last item removes the slot.
 func (s *State) RemoveStackItem(slotID string, itemIdx int) bool {
-	idx := s.slotIndex(slotID)
-	if idx < 0 {
+	list, idx, _ := s.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 {
 		return false
 	}
-	sl := &s.Slots[idx]
+	slots := *list
+	sl := &slots[idx]
 	sl.EnsureItems()
 	if itemIdx < 0 || itemIdx >= len(sl.Items) {
 		return false
@@ -838,12 +1036,15 @@ func (s *State) RemoveStackItem(slotID string, itemIdx int) bool {
 		if s.SelectedSlotID == slotID {
 			s.SelectedSlotID = ""
 		}
-		s.Slots = append(s.Slots[:idx], s.Slots[idx+1:]...)
+		*list = append(slots[:idx], slots[idx+1:]...)
 		s.ToastMessage = "已移出 " + removed
 		s.SaveLayout()
 		return true
 	}
 	sl.ActiveIndex = sl.ClampedActiveIndex()
+	if curLbl := sl.Items[sl.ActiveIndex].Label; curLbl != "" && (len(sl.Items) == 1 || sl.Items[sl.ActiveIndex].IsRealWidget()) {
+		sl.Label = curLbl
+	}
 	if s.StackOverlaySlotID == slotID {
 		s.CarouselDragDX = 0
 		s.CarouselDragVel = 0
@@ -858,11 +1059,11 @@ func (s *State) RemoveStackItem(slotID string, itemIdx int) bool {
 
 // MoveStackItem swaps itemIdx with its neighbor by delta (-1 up, +1 down).
 func (s *State) MoveStackItem(slotID string, itemIdx, delta int) bool {
-	idx := s.slotIndex(slotID)
-	if idx < 0 || delta == 0 {
+	list, idx, _ := s.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 || delta == 0 {
 		return false
 	}
-	sl := &s.Slots[idx]
+	sl := &(*list)[idx]
 	sl.EnsureItems()
 	dst := itemIdx + delta
 	if itemIdx < 0 || itemIdx >= len(sl.Items) || dst < 0 || dst >= len(sl.Items) {
@@ -874,13 +1075,13 @@ func (s *State) MoveStackItem(slotID string, itemIdx, delta int) bool {
 	return true
 }
 
-// UnstackItem pops one card out of a stack onto the nearest open grid cell.
+// UnstackItem pops one card out of a stack onto the nearest open grid cell in the same mode.
 func (s *State) UnstackItem(slotID string, itemIdx int) (grid.Slot, bool) {
-	idx := s.slotIndex(slotID)
-	if idx < 0 {
+	list, idx, isDesktop := s.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 {
 		return grid.Slot{}, false
 	}
-	sl := &s.Slots[idx]
+	sl := &(*list)[idx]
 	sl.EnsureItems()
 	if len(sl.Items) <= 1 || itemIdx < 0 || itemIdx >= len(sl.Items) {
 		s.ToastMessage = "至少保留 1 层，无法继续拆出"
@@ -891,7 +1092,7 @@ func (s *State) UnstackItem(slotID string, itemIdx int) (grid.Slot, bool) {
 	item := sl.Items[itemIdx]
 	// Preserve the stack's exact (ColSpan × RowSpan) so unstacked cards never mutate size.
 	span := [2]int{sl.ColSpan, sl.RowSpan}
-	col, row, ok := lay.FindNearestFit(grid.Slot{Col: sl.Col, Row: sl.Row, ColSpan: span[0], RowSpan: span[1]}, s.Slots)
+	col, row, ok := lay.FindNearestFit(grid.Slot{Col: sl.Col, Row: sl.Row, ColSpan: span[0], RowSpan: span[1]}, s.PageSlotsIn(isDesktop, sl.Page))
 	if !ok {
 		s.ToastMessage = fmt.Sprintf("桌面没有足够空间拆出 %d×%d 插槽", span[0], span[1])
 		return grid.Slot{}, false
@@ -903,12 +1104,14 @@ func (s *State) UnstackItem(slotID string, itemIdx int) (grid.Slot, bool) {
 	nextItems = append(nextItems, sl.Items[itemIdx+1:]...)
 	sl.Items = nextItems
 	sl.ActiveIndex = sl.ClampedActiveIndex()
+	if len(nextItems) > 0 && nextItems[sl.ActiveIndex].Label != "" {
+		sl.Label = nextItems[sl.ActiveIndex].Label
+	}
 
-	seq := s.nextSlotSeq
-	s.nextSlotSeq++
 	newSlot := grid.Slot{
-		ID:          fmt.Sprintf("slot-%d", seq),
+		ID:          s.nextSlotIDFor(isDesktop),
 		Label:       item.Label,
+		Page:        sl.Page,
 		Col:         col,
 		Row:         row,
 		ColSpan:     span[0],
@@ -916,7 +1119,7 @@ func (s *State) UnstackItem(slotID string, itemIdx int) (grid.Slot, bool) {
 		Items:       []grid.StackItem{item},
 		ActiveIndex: 0,
 	}
-	s.Slots = append(s.Slots, newSlot)
+	*list = append(*list, newSlot)
 	if s.EditMode {
 		s.SelectedSlotID = newSlot.ID
 	}
@@ -937,11 +1140,11 @@ func (s *State) UnstackItem(slotID string, itemIdx int) (grid.Slot, bool) {
 
 // StepStack switches the active card inside slotID by delta and records slide direction.
 func (s *State) StepStack(slotID string, delta int, wrap bool) bool {
-	idx := s.slotIndex(slotID)
-	if idx < 0 {
+	list, idx, _ := s.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 {
 		return false
 	}
-	if !s.Slots[idx].StepActive(delta, wrap) {
+	if !(*list)[idx].StepActive(delta, wrap) {
 		return false
 	}
 	if delta > 0 {
@@ -955,11 +1158,11 @@ func (s *State) StepStack(slotID string, delta int, wrap bool) bool {
 
 // SetStackIndex jumps directly to itemIdx inside slotID's stack.
 func (s *State) SetStackIndex(slotID string, itemIdx int) bool {
-	idx := s.slotIndex(slotID)
-	if idx < 0 {
+	list, idx, _ := s.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 {
 		return false
 	}
-	sl := &s.Slots[idx]
+	sl := &(*list)[idx]
 	sl.EnsureItems()
 	if itemIdx < 0 || itemIdx >= len(sl.Items) || itemIdx == sl.ActiveIndex {
 		return false
@@ -974,18 +1177,41 @@ func (s *State) SetStackIndex(slotID string, itemIdx int) bool {
 	return true
 }
 
-// OpenStackOverlay opens the frosted carousel overlay for slotID, recording
-// the source desktop slot rectangle for anchor-origin "一镜到底" hero expansion.
+// OpenStackOverlay opens the frosted carousel overlay for slotID in its owning mode,
+// using the current stored canvas size.
 func (s *State) OpenStackOverlay(slotID string) bool {
-	idx := s.slotIndex(slotID)
-	if idx < 0 {
+	list, idx, isDesktop := s.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 {
 		return false
 	}
-	sl := s.Slots[idx]
-	lay := s.CurrentLayout()
+	cw, ch := s.CanvasW, s.CanvasH
+	if cw <= 0 {
+		cw = defaultCanvasW
+	}
+	if ch <= 0 {
+		ch = defaultCanvasH
+	}
+	return s.OpenStackOverlayIn(isDesktop, slotID, cw, ch)
+}
+
+// OpenStackOverlayIn opens the frosted carousel overlay strictly scoped to isDesktop,
+// recording the exact source slot rectangle computed from that window's real canvas size.
+func (s *State) OpenStackOverlayIn(isDesktop bool, slotID string, canvasW, canvasH float32) bool {
+	sl, ok := s.SlotByIDIn(isDesktop, slotID)
+	if !ok {
+		return false
+	}
+	if canvasW <= 0 {
+		canvasW = defaultCanvasW
+	}
+	if canvasH <= 0 {
+		canvasH = defaultCanvasH
+	}
+	lay := s.Grid.ComputeLayout(canvasW, canvasH)
 	r := lay.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
 	s.StackOverlaySlotID = slotID
-	s.StackOverlayOrigin = grid.Rect{X: r.X, Y: topBarHeight + r.Y, W: r.W, H: r.H}
+	s.StackOverlayIsDesktop = isDesktop
+	s.StackOverlayOrigin = grid.Rect{X: r.X, Y: s.StatusBarHeight() + r.Y, W: r.W, H: r.H}
 	s.StackOverlayClosing = false
 	s.CarouselDragDX = 0
 	s.CarouselDragVel = 0
@@ -1029,11 +1255,11 @@ func (s *State) TriggerCardInteraction(itemID string) int {
 
 // FillEmptyStackItem populates a companion empty slot layer with a real placeholder widget.
 func (s *State) FillEmptyStackItem(slotID, itemID string) bool {
-	idx := s.slotIndex(slotID)
-	if idx < 0 {
+	list, idx, _ := s.slotPtrAndSlice(slotID)
+	if list == nil || idx < 0 {
 		return false
 	}
-	sl := &s.Slots[idx]
+	sl := &(*list)[idx]
 	sl.EnsureItems()
 	for i := range sl.Items {
 		if sl.Items[i].ID == itemID && sl.Items[i].IsEmpty() {
@@ -1051,14 +1277,34 @@ func (s *State) FillEmptyStackItem(slotID, itemID string) bool {
 	return false
 }
 
-// SlotByID returns the committed slot with the given id, if present.
+// SlotByID returns the committed slot with the given id across either mode, if present.
 func (s *State) SlotByID(id string) (grid.Slot, bool) {
-	for _, sl := range s.Slots {
+	list, idx, _ := s.slotPtrAndSlice(id)
+	if list == nil || idx < 0 {
+		return grid.Slot{}, false
+	}
+	return (*list)[idx], true
+}
+
+// SlotByIDIn returns the committed slot with id strictly inside the given mode.
+func (s *State) SlotByIDIn(isDesktop bool, id string) (grid.Slot, bool) {
+	for _, sl := range s.SlotsFor(isDesktop) {
 		if sl.ID == id {
 			return sl, true
 		}
 	}
 	return grid.Slot{}, false
+}
+
+// PageSlotsIn returns all slots belonging to page p for the specified mode.
+// Board Mode (isDesktop=false) always treats all BoardSlots as a single board.
+func (s *State) PageSlotsIn(isDesktop bool, p int) []grid.Slot {
+	if !isDesktop {
+		out := make([]grid.Slot, len(s.BoardSlots))
+		copy(out, s.BoardSlots)
+		return out
+	}
+	return s.PageSlots(p)
 }
 
 // ActivePage returns the clamped current Desktop Mode page index (0-based).
@@ -1234,28 +1480,47 @@ func (s *State) MoveDragToPage(targetPage int) bool {
 	return true
 }
 
-// DisplaySlot returns the live display position of slot id, incorporating
-// mobile-home-screen neighbor reflow while another slot is dragged over it.
+// DisplaySlot returns the live display position of slot id in its owning mode.
 func (s *State) DisplaySlot(id string) (grid.Slot, bool) {
-	if s.DropPreview.Active && len(s.DropPreview.Arranged) > 0 {
+	list, idx, isDesktop := s.slotPtrAndSlice(id)
+	if list == nil || idx < 0 {
+		return grid.Slot{}, false
+	}
+	return s.DisplaySlotIn(isDesktop, id)
+}
+
+// DisplaySlotIn returns the live display position of slot id in the given mode,
+// incorporating mobile-home-screen neighbor reflow only when the active drag/drop
+// belongs to that same mode.
+func (s *State) DisplaySlotIn(isDesktop bool, id string) (grid.Slot, bool) {
+	if s.DropPreview.Active && s.DropPreview.IsDesktop == isDesktop && len(s.DropPreview.Arranged) > 0 {
 		for _, sl := range s.DropPreview.Arranged {
 			if sl.ID == id {
 				return sl, true
 			}
 		}
 	}
-	if s.Drag.Active() && s.Drag.Moved && s.Drag.Valid && len(s.Drag.Arranged) > 0 {
+	if s.Drag.Active() && s.Drag.IsDesktop == isDesktop && s.Drag.Moved && s.Drag.Valid && len(s.Drag.Arranged) > 0 {
 		for _, sl := range s.Drag.Arranged {
 			if sl.ID == id {
 				return sl, true
 			}
 		}
 	}
-	sl, ok := s.SlotByID(id)
-	if !ok {
+	list := s.SlotsFor(isDesktop)
+	var sl grid.Slot
+	found := false
+	for _, item := range list {
+		if item.ID == id {
+			sl = item
+			found = true
+			break
+		}
+	}
+	if !found {
 		return grid.Slot{}, false
 	}
-	proj, _ := s.CurrentLayout().ProjectSlots(s.PageSlots(sl.Page))
+	proj, _ := s.CurrentLayout().ProjectSlots(s.PageSlotsIn(isDesktop, sl.Page))
 	for _, p := range proj {
 		if p.ID == id {
 			return p, true
@@ -1271,10 +1536,17 @@ func (s *State) ResponsiveReflowed() bool {
 	return reflowed
 }
 
-// SlotIDs returns the ordered slice of active slot IDs (used for keyed ui.For retention).
+// SlotIDs returns the ordered slice of Desktop Mode slot IDs (used for keyed ui.For retention).
 func (s *State) SlotIDs() []string {
-	ids := make([]string, len(s.Slots))
-	for i, sl := range s.Slots {
+	return s.SlotIDsFor(true)
+}
+
+// SlotIDsFor returns the ordered slice of slot IDs for Desktop Mode (isDesktop=true)
+// or Board Mode (isDesktop=false).
+func (s *State) SlotIDsFor(isDesktop bool) []string {
+	list := s.SlotsFor(isDesktop)
+	ids := make([]string, len(list))
+	for i, sl := range list {
 		ids[i] = sl.ID
 	}
 	return ids
@@ -1346,7 +1618,7 @@ func (s *State) UpdateDrag(dx, dy, canvasW, canvasH float32) bool {
 		centerY := origRect.Y + origRect.H/2 + dy
 		overDelete := centerY >= canvasH-8
 		if s.Drag.CurWinY > 0 {
-			fingerCanvasY := s.Drag.CurWinY - topBarHeight
+			fingerCanvasY := s.Drag.CurWinY - s.StatusBarHeight()
 			if fingerCanvasY >= canvasH-12 {
 				overDelete = true
 			}
@@ -1365,8 +1637,8 @@ func (s *State) UpdateDrag(dx, dy, canvasW, canvasH float32) bool {
 	}
 
 	// In Move mode, hovering over the deliberate inner core (with sticky exit hysteresis)
-	// of another SAME-SIZE slot on the SAME page triggers cushioned magnetic Stack Merge.
-	pageSlots := s.PageSlots(s.Drag.Orig.Page)
+	// of another SAME-SIZE slot on the SAME mode/page triggers cushioned magnetic Stack Merge.
+	pageSlots := s.PageSlotsIn(s.Drag.IsDesktop, s.Drag.Orig.Page)
 	if s.Drag.Kind == DragMove {
 		origRect := lay.SlotRect(s.Drag.Orig.Col, s.Drag.Orig.Row, s.Drag.Orig.ColSpan, s.Drag.Orig.RowSpan)
 		centerX := origRect.X + origRect.W/2 + dx
@@ -1448,11 +1720,13 @@ func (s *State) CommitDrag() bool {
 	for _, sl := range d.Arranged {
 		byID[sl.ID] = sl
 	}
+	target := s.slotsPtr(d.IsDesktop)
+	slots := *target
 	changed := false
-	for i := range s.Slots {
-		if next, ok := byID[s.Slots[i].ID]; ok {
-			if !sameSlotGeom(s.Slots[i], next) || s.Slots[i].Page != next.Page {
-				s.Slots[i] = next
+	for i := range slots {
+		if next, ok := byID[slots[i].ID]; ok {
+			if !sameSlotGeom(slots[i], next) || slots[i].Page != next.Page {
+				slots[i] = next
 				changed = true
 			}
 		}
@@ -1625,6 +1899,36 @@ func (s *State) SetDockSize(size float32) {
 	s.SaveLayout()
 }
 
+// Notification / status bar height bounds (DIPs).
+const (
+	minStatusBarHeight     float32 = 0
+	defaultStatusBarHeight float32 = 46
+	maxStatusBarHeight     float32 = 80
+)
+
+// StatusBarHeight returns the configured top notification/status bar height in DIPs.
+// Unset legacy configs default cleanly to 46 DIP; explicit 0 DIP collapses the bar completely.
+func (s *State) StatusBarHeight() float32 {
+	if !s.StatusBar.HeightSet && s.StatusBar.Height <= 0 {
+		return defaultStatusBarHeight
+	}
+	return clampf32(s.StatusBar.Height, minStatusBarHeight, maxStatusBarHeight)
+}
+
+// SetStatusBarHeight updates the top notification/status bar height (0..80 DIP) and persists it.
+func (s *State) SetStatusBarHeight(h float32) {
+	s.StatusBar.Height = clampf32(h, minStatusBarHeight, maxStatusBarHeight)
+	s.StatusBar.HeightSet = true
+	s.SaveLayout()
+}
+
+// SetStatusBarHideContent toggles whether all content inside the notification/status bar is hidden
+// (leaving only the clean reserved height). Individual item switches remain remembered.
+func (s *State) SetStatusBarHideContent(hide bool) {
+	s.StatusBar.HideContent = hide
+	s.SaveLayout()
+}
+
 // UpdateStatusBar mutates the top status bar display configuration and persists it.
 func (s *State) UpdateStatusBar(fn func(*grid.StatusBarConfig)) {
 	if fn != nil {
@@ -1633,10 +1937,26 @@ func (s *State) UpdateStatusBar(fn func(*grid.StatusBarConfig)) {
 	s.SaveLayout()
 }
 
+// UpdateWeather mutates the global weather configuration shared by all weather widgets and persists it.
+func (s *State) UpdateWeather(fn func(*grid.WeatherConfig)) {
+	if fn != nil {
+		fn(&s.Weather)
+	}
+	if s.Weather.City == "" {
+		def := grid.DefaultWeatherConfig()
+		s.Weather.City, s.Weather.Lat, s.Weather.Lon = def.City, def.Lat, def.Lon
+	}
+	if s.Weather.Unit != "F" {
+		s.Weather.Unit = "C"
+	}
+	s.SaveLayout()
+}
+
 // WidgetPullState tracks a live, continuous one-stage drag of a widget card
-// pulled straight out of the bottom glass Widget Gallery drawer onto the desktop grid.
+// pulled straight out of the bottom glass Widget Gallery drawer onto the desktop or board grid.
 type WidgetPullState struct {
 	Active    bool
+	IsDesktop bool
 	Payload   WidgetDragPayload
 	StartX    float32
 	StartY    float32
@@ -1673,26 +1993,32 @@ func (s *State) CloseWidgetDrawer() {
 	s.CancelWidgetPull()
 }
 
-// BeginWidgetPull starts a tactile 1:1 pull from the Widget Gallery preview stage.
+// BeginWidgetPull starts a tactile 1:1 pull into Desktop Mode.
 func (s *State) BeginWidgetPull(p WidgetDragPayload, winX, winY, fromW, fromH float32, useTouch bool, touchID uint64) {
+	s.BeginWidgetPullIn(true, p, winX, winY, fromW, fromH, useTouch, touchID)
+}
+
+// BeginWidgetPullIn starts a tactile 1:1 pull scoped to the target mode.
+func (s *State) BeginWidgetPullIn(isDesktop bool, p WidgetDragPayload, winX, winY, fromW, fromH float32, useTouch bool, touchID uint64) {
 	s.WidgetPull = WidgetPullState{
-		Active:   true,
-		Payload:  p,
-		StartX:   winX,
-		StartY:   winY,
-		CurX:     winX,
-		CurY:     winY,
-		FromW:    fromW,
-		FromH:    fromH,
-		UseTouch: useTouch,
-		TouchID:  touchID,
+		Active:    true,
+		IsDesktop: isDesktop,
+		Payload:   p,
+		StartX:    winX,
+		StartY:    winY,
+		CurX:      winX,
+		CurY:      winY,
+		FromW:     fromW,
+		FromH:     fromH,
+		UseTouch:  useTouch,
+		TouchID:   touchID,
 	}
 	s.DropPreview = DropPreviewState{}
 }
 
 // UpdateWidgetPull moves the lifted ghost card in window DIPs. Once pulled out
 // of the drawer (or moved past a short threshold), the drawer tucks down and
-// the desktop grid highlights the exact landing cell with live neighbor parting.
+// the target grid highlights the exact landing cell with live neighbor parting.
 func (s *State) UpdateWidgetPull(winX, winY, velX, drawerTopY float32) {
 	wp := &s.WidgetPull
 	if !wp.Active {
@@ -1708,12 +2034,12 @@ func (s *State) UpdateWidgetPull(winX, winY, velX, drawerTopY float32) {
 		wp.PulledOut = true
 	}
 	if wp.PulledOut {
-		s.UpdateWidgetDrop(wp.Payload, winX, winY-topBarHeight)
+		s.UpdateWidgetDropIn(wp.IsDesktop, wp.Payload, winX, winY-s.StatusBarHeight())
 	}
 }
 
-// EndWidgetPull commits the dragged widget directly into the highlighted desktop
-// cell if released above the peeking drawer bar, or cancels back into the drawer.
+// EndWidgetPull commits the dragged widget directly into the highlighted cell
+// of its originating mode if released above the peeking drawer bar.
 func (s *State) EndWidgetPull(peekTopY float32) (grid.Slot, bool) {
 	wp := s.WidgetPull
 	s.WidgetPull = WidgetPullState{}
@@ -1725,7 +2051,7 @@ func (s *State) EndWidgetPull(peekTopY float32) (grid.Slot, bool) {
 		s.DropPreview = DropPreviewState{}
 		return grid.Slot{}, false
 	}
-	sl, ok := s.CommitWidgetDrop(wp.Payload, wp.CurX, wp.CurY-topBarHeight)
+	sl, ok := s.CommitWidgetDropIn(wp.IsDesktop, wp.Payload, wp.CurX, wp.CurY-s.StatusBarHeight())
 	// Keep the Widget Gallery drawer open so it glides right back up after
 	// dropping a widget, letting users place multiple widgets in one flow.
 	return sl, ok
@@ -1737,22 +2063,27 @@ func (s *State) CancelWidgetPull() {
 	s.DropPreview = DropPreviewState{}
 }
 
-// DropPreviewState tracks a widget being dragged from the Widget Library over the desktop grid.
+// DropPreviewState tracks a widget being dragged from the Widget Library over a grid.
 type DropPreviewState struct {
-	Active   bool
-	Col      int
-	Row      int
-	ColSpan  int
-	RowSpan  int
-	Valid    bool
-	Label    string
-	Kind     string
-	Arranged []grid.Slot
+	Active    bool
+	IsDesktop bool
+	Col       int
+	Row       int
+	ColSpan   int
+	RowSpan   int
+	Valid     bool
+	Label     string
+	Kind      string
+	Arranged  []grid.Slot
 }
 
-// UpdateWidgetDrop computes the live grid cell preview when dragging a widget
-// from the Widget Library over canvas-local coordinates (px, py).
+// UpdateWidgetDrop computes the live grid cell preview in Desktop Mode.
 func (s *State) UpdateWidgetDrop(p WidgetDragPayload, px, py float32) {
+	s.UpdateWidgetDropIn(true, p, px, py)
+}
+
+// UpdateWidgetDropIn computes the live grid cell preview scoped to isDesktop.
+func (s *State) UpdateWidgetDropIn(isDesktop bool, p WidgetDragPayload, px, py float32) {
 	lay := s.CurrentLayout()
 	colSpan, rowSpan := max(1, p.ColSpan), max(1, p.RowSpan)
 	col, row, ok := lay.CellAt(px, py)
@@ -1762,12 +2093,15 @@ func (s *State) UpdateWidgetDrop(p WidgetDragPayload, px, py float32) {
 	}
 	col -= colSpan / 2
 	row -= rowSpan / 2
-	activePage := s.ActivePage()
-	pageSlots := s.PageSlots(activePage)
+	targetPage := 0
+	if isDesktop {
+		targetPage = s.ActivePage()
+	}
+	pageSlots := s.PageSlotsIn(isDesktop, targetPage)
 	cand := lay.ClampSlot(grid.Slot{
 		ID:      "__drop_preview__",
 		Label:   p.Label,
-		Page:    activePage,
+		Page:    targetPage,
 		Col:     col,
 		Row:     row,
 		ColSpan: colSpan,
@@ -1783,15 +2117,16 @@ func (s *State) UpdateWidgetDrop(p WidgetDragPayload, px, py float32) {
 		}
 	}
 	s.DropPreview = DropPreviewState{
-		Active:   true,
-		Col:      cand.Col,
-		Row:      cand.Row,
-		ColSpan:  cand.ColSpan,
-		RowSpan:  cand.RowSpan,
-		Valid:    valid,
-		Label:    p.Label,
-		Kind:     p.Kind,
-		Arranged: arranged,
+		Active:    true,
+		IsDesktop: isDesktop,
+		Col:       cand.Col,
+		Row:       cand.Row,
+		ColSpan:   cand.ColSpan,
+		RowSpan:   cand.RowSpan,
+		Valid:     valid,
+		Label:     p.Label,
+		Kind:      p.Kind,
+		Arranged:  arranged,
 	}
 }
 
@@ -1800,32 +2135,42 @@ func (s *State) ClearWidgetDrop() {
 	s.DropPreview = DropPreviewState{}
 }
 
-// CommitWidgetDrop drops a dragged widget directly onto the grid at (px, py),
-// reflowing neighbors smoothly if needed or falling back to FindFirstFit.
+// CommitWidgetDrop drops a dragged widget directly onto the Desktop Mode grid at (px, py).
 func (s *State) CommitWidgetDrop(p WidgetDragPayload, px, py float32) (grid.Slot, bool) {
-	s.UpdateWidgetDrop(p, px, py)
+	return s.CommitWidgetDropIn(true, p, px, py)
+}
+
+// CommitWidgetDropIn drops a dragged widget directly onto the specified mode's grid at (px, py),
+// reflowing neighbors smoothly if needed or falling back to FindFirstFit.
+func (s *State) CommitWidgetDropIn(isDesktop bool, p WidgetDragPayload, px, py float32) (grid.Slot, bool) {
+	s.UpdateWidgetDropIn(isDesktop, p, px, py)
 	dp := s.DropPreview
 	s.DropPreview = DropPreviewState{}
 	lay := s.CurrentLayout()
-	activePage := s.ActivePage()
+	targetPage := 0
+	if isDesktop {
+		targetPage = s.ActivePage()
+	}
 	col, row, colSpan, rowSpan := dp.Col, dp.Row, dp.ColSpan, dp.RowSpan
 	if !dp.Valid {
-		c2, r2, ok := lay.FindFirstFit(colSpan, rowSpan, s.PageSlots(activePage))
+		c2, r2, ok := lay.FindFirstFit(colSpan, rowSpan, s.PageSlotsIn(isDesktop, targetPage))
 		if !ok {
-			s.ToastMessage = fmt.Sprintf("桌面没有足够的 %d×%d 空位，请先清理插槽或新建页面", colSpan, rowSpan)
+			if isDesktop {
+				s.ToastMessage = fmt.Sprintf("桌面没有足够的 %d×%d 空位，请先清理插槽或新建页面", colSpan, rowSpan)
+			} else {
+				s.ToastMessage = fmt.Sprintf("看板没有足够的 %d×%d 空位，请先调整尺寸或清理组件", colSpan, rowSpan)
+			}
 			return grid.Slot{}, false
 		}
 		col, row = c2, r2
 	}
-	seq := s.nextSlotSeq
-	s.nextSlotSeq++
 	itemSeq := s.nextItemSeq
 	s.nextItemSeq++
-	slotID := fmt.Sprintf("slot-%d", seq)
+	slotID := s.nextSlotIDFor(isDesktop)
 	sl := grid.Slot{
 		ID:      slotID,
 		Label:   p.Label,
-		Page:    activePage,
+		Page:    targetPage,
 		Col:     col,
 		Row:     row,
 		ColSpan: colSpan,
@@ -1835,6 +2180,7 @@ func (s *State) CommitWidgetDrop(p WidgetDragPayload, px, py float32) (grid.Slot
 		},
 		ActiveIndex: 0,
 	}
+	target := s.slotsPtr(isDesktop)
 	if len(dp.Arranged) > 0 {
 		byID := make(map[string]grid.Slot, len(dp.Arranged))
 		for _, item := range dp.Arranged {
@@ -1842,24 +2188,34 @@ func (s *State) CommitWidgetDrop(p WidgetDragPayload, px, py float32) (grid.Slot
 				byID[item.ID] = item
 			}
 		}
-		for i := range s.Slots {
-			if next, ok := byID[s.Slots[i].ID]; ok {
-				s.Slots[i] = next
+		slots := *target
+		for i := range slots {
+			if next, ok := byID[slots[i].ID]; ok {
+				slots[i] = next
 			}
 		}
-		s.Slots = append(s.Slots, sl)
+		*target = append(slots, sl)
 	} else {
-		s.Slots = append(s.Slots, sl)
+		*target = append(*target, sl)
 	}
 	s.SelectedSlotID = slotID
-	s.ToastMessage = fmt.Sprintf("已将「%s」（%d×%d）放到桌面 C%d,R%d", p.Label, colSpan, rowSpan, col+1, row+1)
+	where := "桌面"
+	if !isDesktop {
+		where = "看板"
+	}
+	s.ToastMessage = fmt.Sprintf("已将「%s」（%d×%d）放到%s C%d,R%d", p.Label, colSpan, rowSpan, where, col+1, row+1)
 	s.SaveLayout()
 	return sl, true
 }
 
-// AddWidgetSlot places a real widget slot (e.g. "clock") at the first free cell
-// matching colSpan×rowSpan and selects it.
+// AddWidgetSlot places a real widget slot in Desktop Mode at the first free cell.
 func (s *State) AddWidgetSlot(kind, label string, colSpan, rowSpan int) (grid.Slot, bool) {
+	return s.AddWidgetSlotIn(true, kind, label, colSpan, rowSpan)
+}
+
+// AddWidgetSlotIn places a real widget slot in the specified mode at the first free cell
+// matching colSpan×rowSpan and selects it.
+func (s *State) AddWidgetSlotIn(isDesktop bool, kind, label string, colSpan, rowSpan int) (grid.Slot, bool) {
 	lay := s.CurrentLayout()
 	if colSpan < 1 {
 		colSpan = 2
@@ -1867,21 +2223,26 @@ func (s *State) AddWidgetSlot(kind, label string, colSpan, rowSpan int) (grid.Sl
 	if rowSpan < 1 {
 		rowSpan = 1
 	}
-	activePage := s.ActivePage()
-	col, row, ok := lay.FindFirstFit(colSpan, rowSpan, s.PageSlots(activePage))
+	targetPage := 0
+	if isDesktop {
+		targetPage = s.ActivePage()
+	}
+	col, row, ok := lay.FindFirstFit(colSpan, rowSpan, s.PageSlotsIn(isDesktop, targetPage))
 	if !ok {
-		s.ToastMessage = fmt.Sprintf("桌面没有足够的 %d×%d 空位，请先清理插槽或新建页面", colSpan, rowSpan)
+		if isDesktop {
+			s.ToastMessage = fmt.Sprintf("桌面没有足够的 %d×%d 空位，请先清理插槽或新建页面", colSpan, rowSpan)
+		} else {
+			s.ToastMessage = fmt.Sprintf("看板没有足够的 %d×%d 空位，请先调整尺寸或清理组件", colSpan, rowSpan)
+		}
 		return grid.Slot{}, false
 	}
-	seq := s.nextSlotSeq
-	s.nextSlotSeq++
 	itemSeq := s.nextItemSeq
 	s.nextItemSeq++
-	slotID := fmt.Sprintf("slot-%d", seq)
+	slotID := s.nextSlotIDFor(isDesktop)
 	sl := grid.Slot{
 		ID:      slotID,
 		Label:   label,
-		Page:    activePage,
+		Page:    targetPage,
 		Col:     col,
 		Row:     row,
 		ColSpan: colSpan,
@@ -1891,9 +2252,14 @@ func (s *State) AddWidgetSlot(kind, label string, colSpan, rowSpan int) (grid.Sl
 		},
 		ActiveIndex: 0,
 	}
-	s.Slots = append(s.Slots, sl)
+	target := s.slotsPtr(isDesktop)
+	*target = append(*target, sl)
 	s.SelectedSlotID = slotID
-	s.ToastMessage = fmt.Sprintf("已添加「%s」（%d×%d）到桌面", label, colSpan, rowSpan)
+	where := "桌面"
+	if !isDesktop {
+		where = "看板"
+	}
+	s.ToastMessage = fmt.Sprintf("已添加「%s」（%d×%d）到%s", label, colSpan, rowSpan, where)
 	s.SaveLayout()
 	return sl, true
 }
