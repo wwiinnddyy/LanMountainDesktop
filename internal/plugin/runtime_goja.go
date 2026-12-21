@@ -124,7 +124,7 @@ func NewJSRuntime(p *LoadedPlugin) (Runtime, error) {
 		hooks.OpenURL(u)
 		return true
 	})
-	_ = host.Set("httpGet", func(rawURL string) map[string]any {
+	_ = host.Set("httpGet", func(rawURL string, opts ...map[string]string) map[string]any {
 		u := strings.TrimSpace(rawURL)
 		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 			return map[string]any{"status": 0, "body": "", "error": "only http/https URLs are supported"}
@@ -135,6 +135,13 @@ func NewJSRuntime(p *LoadedPlugin) (Runtime, error) {
 			return map[string]any{"status": 0, "body": "", "error": rErr.Error()}
 		}
 		req.Header.Set("User-Agent", "LanMountainDesktop-Plugin")
+		if len(opts) > 0 && opts[0] != nil {
+			for k, v := range opts[0] {
+				if strings.TrimSpace(k) != "" && v != "" {
+					req.Header.Set(k, v)
+				}
+			}
+		}
 		resp, dErr := client.Do(req)
 		if dErr != nil {
 			return map[string]any{"status": 0, "body": "", "error": dErr.Error()}

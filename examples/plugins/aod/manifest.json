@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 1,
+  "id": "com.lanmountain.aod",
+  "name": "极简息屏",
+  "version": "1.0.0",
+  "author": "阑山桌面",
+  "description": "极简风格大字时钟与今日进度卡片，可一键打开独立大屏时钟窗口并自定义座右铭。",
+  "runtime": "js",
+  "entry": "main.js",
+  "widgets": [
+    {
+      "id": "ambient_clock",
+      "name": "极简时刻",
+      "category": "clocks",
+      "summary": "大字时间、今日时间进度条与自定义座右铭，支持打开独立大屏窗口",
+      "icon": "clock",
+      "proportional": false,
+      "refreshSeconds": 10,
+      "variants": [
+        { "colSpan": 4, "rowSpan": 2, "label": "4×2", "description": "极简宽幅息屏时钟" }
+      ],
+      "settingsSchema": [
+        { "key": "motto", "label": "座右铭", "type": "text", "default": "保持专注，从容向前" },
+        { "key": "accent", "label": "进度条颜色", "type": "color", "default": "#71717a" }
+      ]
+    }
+  ]
+}

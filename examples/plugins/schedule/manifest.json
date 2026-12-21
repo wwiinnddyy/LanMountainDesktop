@@ -4,7 +4,7 @@
   "name": "阑山计划",
   "version": "1.1.0",
   "author": "阑山桌面",
-  "description": "移植自旧版 LanMountainDesktop.SchedulePlugin 的轻量日程轻应用，提供下一件事、今日时间线、今日作战板三个联动组件，并支持插件自定义独立「新建日程」窗口。",
+  "description": "轻量日程管理应用，提供下一件事、今日时间线与今日作战板三个联动组件，支持独立「新建日程」窗口与本地持久化。",
   "runtime": "js",
   "entry": "main.js",
   "permissions": ["storage"],

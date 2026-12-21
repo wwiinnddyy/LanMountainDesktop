@@ -1,6 +1,6 @@
 # 阑山计划 (`com.lanmountain.schedule`)
 
-移植自旧版 C# 插件 `LanMountainDesktop.SchedulePlugin` 的纯 JS (`goja`) 沙盒插件。
+轻量日程管理插件，包含三个联动桌面组件与独立新建窗口。
 
 ## 包含组件
 

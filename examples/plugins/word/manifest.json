@@ -1,0 +1,42 @@
+{
+  "manifestVersion": 1,
+  "id": "com.lanmountain.word",
+  "name": "每日词典",
+  "version": "1.0.0",
+  "author": "阑山桌面",
+  "description": "每日英文词汇卡片与在线查词工具，支持独立查词窗口、历史记录缓存与双组件联动。",
+  "runtime": "js",
+  "entry": "main.js",
+  "widgets": [
+    {
+      "id": "daily_word",
+      "name": "每日一词",
+      "category": "tools",
+      "summary": "展示每日精选单词、音标与释义，点击可切换或打开查词窗口",
+      "icon": "sparkles",
+      "proportional": false,
+      "variants": [
+        { "colSpan": 2, "rowSpan": 2, "label": "2×2", "description": "简洁方形每日一词卡" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "卡片标题", "type": "text", "default": "每日一词" },
+        { "key": "accent", "label": "强调色", "type": "color", "default": "#059669" }
+      ]
+    },
+    {
+      "id": "word_lookup",
+      "name": "单词速查",
+      "category": "tools",
+      "summary": "展示最近查询的词条与完整释义，一键打开独立查词窗口",
+      "icon": "search",
+      "proportional": false,
+      "variants": [
+        { "colSpan": 4, "rowSpan": 2, "label": "4×2", "description": "宽幅词典释义卡" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "卡片标题", "type": "text", "default": "单词速查" },
+        { "key": "accent", "label": "强调色", "type": "color", "default": "#059669" }
+      ]
+    }
+  ]
+}

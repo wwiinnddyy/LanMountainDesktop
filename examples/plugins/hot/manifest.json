@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 1,
+  "id": "com.lanmountain.hot",
+  "name": "知乎热榜",
+  "version": "1.0.0",
+  "author": "阑山桌面",
+  "description": "实时查看知乎热门话题榜单，支持本地缓存、一键刷新与独立详情阅读窗口。",
+  "runtime": "js",
+  "entry": "main.js",
+  "widgets": [
+    {
+      "id": "zhihu_hot",
+      "name": "知乎热榜",
+      "category": "info",
+      "summary": "展示当前热榜前排话题与热度，点击条目可打开详情并跳转浏览器",
+      "icon": "sparkles",
+      "proportional": false,
+      "refreshSeconds": 600,
+      "variants": [
+        { "colSpan": 4, "rowSpan": 4, "label": "4×4", "description": "标准热榜列表卡" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "卡片标题", "type": "text", "default": "知乎热榜" },
+        { "key": "count", "label": "显示条数", "type": "number", "min": 3, "max": 8, "step": 1, "default": "6" },
+        { "key": "accent", "label": "强调色", "type": "color", "default": "#2563eb" }
+      ]
+    }
+  ]
+}
