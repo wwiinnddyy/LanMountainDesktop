@@ -20,9 +20,15 @@ on:
         required: false
         type: boolean
         default: false
+      sync_s3:
+        description: "构建完成后自动触发雨云 S3 同步（独立工作流，不阻塞 Release，支持预发布/RC）"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -40,6 +46,7 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       draft: ${{ steps.meta.outputs.draft }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
+      sync_s3: ${{ steps.meta.outputs.sync_s3 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,17 +57,21 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_DRAFT: ${{ inputs.draft }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_SYNC_S3: ${{ inputs.sync_s3 }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             VER="${INPUT_VERSION#v}"
             DRAFT="${INPUT_DRAFT:-true}"
             PRE="${INPUT_PRERELEASE:-false}"
+            SYNC_S3="${INPUT_SYNC_S3:-true}"
           else
             VER="${GITHUB_REF_NAME#v}"
             # Tag pushes also start as Draft so maintainers verify notes & checksums before publishing.
+            # Once published in the GitHub UI, sync-s3.yml fires automatically via on: release.
             DRAFT="true"
             PRE="false"
+            SYNC_S3="false"
           fi
 
           if [[ ! "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
@@ -77,8 +88,9 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "draft=${DRAFT}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${PRE}" >> "$GITHUB_OUTPUT"
+          echo "sync_s3=${SYNC_S3}" >> "$GITHUB_OUTPUT"
 
-          echo "Resolved release: tag=${TAG} version=${VER} draft=${DRAFT} prerelease=${PRE}"
+          echo "Resolved release: tag=${TAG} version=${VER} draft=${DRAFT} prerelease=${PRE} sync_s3=${SYNC_S3}"
 
   test:
     name: Vet & Test
@@ -255,3 +267,21 @@ jobs:
           generate_release_notes: true
           draft: ${{ needs.prepare.outputs.draft == 'true' }}
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+
+      - name: Trigger async Rainyun S3 sync
+        if: needs.prepare.outputs.sync_s3 == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PRE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          CH="stable"
+          if [[ "${PRE}" == "true" || "${TAG}" == *-* ]]; then
+            CH="rc"
+          fi
+          echo "Dispatching sync-s3.yml for ${TAG} (channel=${CH})..."
+          gh workflow run sync-s3.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            -f tag="${TAG}" \
+            -f channel="${CH}"
