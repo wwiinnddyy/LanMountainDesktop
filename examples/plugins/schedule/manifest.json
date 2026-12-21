@@ -1,0 +1,65 @@
+{
+  "manifestVersion": 1,
+  "id": "com.lanmountain.schedule",
+  "name": "阑山计划",
+  "version": "1.0.0",
+  "author": "阑山桌面",
+  "description": "移植自旧版 LanMountainDesktop.SchedulePlugin 的轻量日程轻应用，提供下一件事、今日时间线与今日作战板三个联动组件，基于 goja 沙盒本地持久化。",
+  "runtime": "js",
+  "entry": "main.js",
+  "permissions": ["storage"],
+  "widgets": [
+    {
+      "id": "next_plan",
+      "name": "下一件事",
+      "category": "tools",
+      "summary": "聚焦当下或即将开始的日程，支持实时进度与一键完成/跳过",
+      "icon": "clock",
+      "proportional": false,
+      "refreshSeconds": 30,
+      "variants": [
+        { "colSpan": 2, "rowSpan": 2, "label": "2×2", "description": "标准方形下一件事提醒卡" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "卡片标题", "type": "text", "default": "下一件事" },
+        { "key": "showCountdown", "label": "显示倒计时", "type": "bool", "default": "true" },
+        { "key": "accent", "label": "强调色", "type": "color", "default": "#2563eb" }
+      ]
+    },
+    {
+      "id": "today_timeline",
+      "name": "今日时间线",
+      "category": "tools",
+      "summary": "用 GPU Canvas 2D 绘制全天日程轴与当前时间指针",
+      "icon": "activity",
+      "proportional": false,
+      "refreshSeconds": 30,
+      "variants": [
+        { "colSpan": 4, "rowSpan": 2, "label": "4×2", "description": "横向时间轴与待办预览" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "卡片标题", "type": "text", "default": "今日时间线" },
+        { "key": "startHour", "label": "起始小时", "type": "number", "min": 0, "max": 12, "step": 1, "default": "8" },
+        { "key": "endHour", "label": "结束小时", "type": "number", "min": 13, "max": 24, "step": 1, "default": "22" },
+        { "key": "accent", "label": "强调色", "type": "color", "default": "#2563eb" }
+      ]
+    },
+    {
+      "id": "today_board",
+      "name": "今日作战板",
+      "category": "tools",
+      "summary": "可交互的今日任务清单，勾选完成状态自动同步到所有计划组件",
+      "icon": "layers",
+      "proportional": false,
+      "refreshSeconds": 60,
+      "variants": [
+        { "colSpan": 4, "rowSpan": 4, "label": "4×4", "description": "大尺寸可勾选日程作战板" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "卡片标题", "type": "text", "default": "今日作战板" },
+        { "key": "showCompleted", "label": "显示已完成项", "type": "bool", "default": "true" },
+        { "key": "accent", "label": "强调色", "type": "color", "default": "#2563eb" }
+      ]
+    }
+  ]
+}
