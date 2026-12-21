@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	"github.com/LanMountain/LanMountainDesktop/resources"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	"github.com/egoist/mygo"
@@ -60,7 +61,7 @@ func (a *App) OpenSettingsSection(sec string) {
 		return
 	}
 	w := mygo.NewWindow(mygo.WindowOptions{
-		Title:                "阑山桌面 · 设置",
+		Title:                i18n.T("settings.title"),
 		Width:                1020,
 		Height:               720,
 		MinWidth:             860,
@@ -172,13 +173,13 @@ func (a *App) SettingsView() {
 									ui.Image(svg).Fit(ui.Contain).Style(s.Size(28))
 								}
 								ui.Column().Style(s.Of(s.Gap(1))).Children(func() {
-									ui.Text(appTitle).Style(s.Of(
+									ui.Text(i18n.T("app.title")).Style(s.Of(
 										s.FontSize(t.Type.Compact),
 										s.FontWeight(s.Semibold),
 										s.TextColor(t.TextPrimary),
 										s.SingleLine(true),
 									))
-									ui.Text("偏好设置").Style(s.Of(
+									ui.Text(i18n.T("settings.sub")).Style(s.Of(
 										s.FontSize(11),
 										s.TextColor(t.TextMuted),
 										s.SingleLine(true),
@@ -193,14 +194,14 @@ func (a *App) SettingsView() {
 							icon  *ui.SVG
 						}
 						items := []navItem{
-							{SettingsSectionGrid, "桌面与网格", "密度 · 间距 · 圆角", tinadecui.IconGrid},
-							{SettingsSectionWindow, "壁纸与窗口", "模式 · 壁纸 · 背景", tinadecui.IconImage},
-							{SettingsSectionBars, "状态栏与 Dock", "顶栏内容 · Dock 大小", iconMonitor},
-							{SettingsSectionWeather, "天气", "城市 · 单位 · 显示项", iconPartly},
-							{SettingsSectionAppearance, "外观与质感", "主题 · 材质 · 图标", tinadecui.IconPalette},
-							{SettingsSectionPlugins, "插件", "导入 · JS · Wasm", tinadecui.IconPackage},
-							{SettingsSectionSlot, "桌面插槽", "位置 · 跨度 · 叠层", tinadecui.IconLayers},
-							{SettingsSectionUpdates, "关于与更新", "版本 · 自动更新", tinadecui.IconDownload},
+							{SettingsSectionGrid, i18n.T("nav.grid"), i18n.T("nav.grid.sub"), tinadecui.IconGrid},
+							{SettingsSectionWindow, i18n.T("nav.window"), i18n.T("nav.window.sub"), tinadecui.IconImage},
+							{SettingsSectionBars, i18n.T("nav.bars"), i18n.T("nav.bars.sub"), iconMonitor},
+							{SettingsSectionWeather, i18n.T("nav.weather"), i18n.T("nav.weather.sub"), iconPartly},
+							{SettingsSectionAppearance, i18n.T("nav.appearance"), i18n.T("nav.appearance.sub"), tinadecui.IconPalette},
+							{SettingsSectionPlugins, i18n.T("nav.plugins"), i18n.T("nav.plugins.sub"), tinadecui.IconPackage},
+							{SettingsSectionSlot, i18n.T("nav.slot"), i18n.T("nav.slot.sub"), tinadecui.IconLayers},
+							{SettingsSectionUpdates, i18n.T("nav.updates"), i18n.T("nav.updates.sub"), tinadecui.IconDownload},
 						}
 
 						// Keep nav tabs mounted so the active highlight pill and accent icon
@@ -277,10 +278,10 @@ func (a *App) SettingsView() {
 					// Bottom theme toggle + subtle version tag.
 					ui.DynamicOn(a.themeKeySig.Get, func(string) {
 						icon := tinadecui.IconMoon
-						lbl := "深色模式"
+						lbl := i18n.T("theme.toDark")
 						if a.State.DarkMode {
 							icon = tinadecui.IconSun
-							lbl = "浅色模式"
+							lbl = i18n.T("theme.toLight")
 						}
 						btn := ui.Row().
 							Role(ui.RoleButton).
@@ -385,13 +386,13 @@ func (a *App) renderGridSettingsPage(c *ui.Context) {
 			activeSlots = a.State.BoardSlots
 		}
 		tinadecui.OverviewReceipt(c, []tinadecui.ReceiptItem{
-			{Label: "网格密度", Value: fmt.Sprintf("%d 格", cfg.Density), Detail: fmt.Sprintf("自动适配 %d×%d", lay.Cols, lay.Rows), Tone: tinadecui.ToneNeutral, Icon: tinadecui.IconGrid},
-			{Label: "1:1 单格", Value: fmt.Sprintf("%.0f × %.0f", lay.CellSize, lay.CellSize), Detail: "DIP 正方形", Tone: tinadecui.ToneInfo, Icon: iconSq},
-			{Label: "占用", Value: fmt.Sprintf("%d / %d", lay.OccupiedCells(activeSlots), lay.TotalCells()), Detail: fmt.Sprintf("桌面 %d · 看板 %d", len(a.State.Slots), len(a.State.BoardSlots)), Tone: tinadecui.ToneSuccess, Icon: tinadecui.IconLayers},
+			{Label: i18n.T("grid.metric.density"), Value: fmt.Sprintf("%d 格", cfg.Density), Detail: fmt.Sprintf("%d×%d", lay.Cols, lay.Rows), Tone: tinadecui.ToneNeutral, Icon: tinadecui.IconGrid},
+			{Label: i18n.T("grid.metric.cell"), Value: fmt.Sprintf("%.0f × %.0f", lay.CellSize, lay.CellSize), Detail: "DIP", Tone: tinadecui.ToneInfo, Icon: iconSq},
+			{Label: i18n.T("grid.metric.occ"), Value: fmt.Sprintf("%d / %d", lay.OccupiedCells(activeSlots), lay.TotalCells()), Detail: fmt.Sprintf("%d · %d", len(a.State.Slots), len(a.State.BoardSlots)), Tone: tinadecui.ToneSuccess, Icon: tinadecui.IconLayers},
 		})
 	})
 
-	renderIconSection(c, tinadecui.IconSparkles, "密度预设", "一键切换 1:1 大方格密度，已有插槽自动平滑重排", nil, func() {
+	renderIconSection(c, tinadecui.IconSparkles, i18n.T("grid.preset.title"), i18n.T("grid.preset.sub"), nil, func() {
 		ui.DynamicOn(a.settingsRevSig.Get, func(int) {
 			cfg := a.State.Grid.Normalized()
 			ui.Row().
@@ -413,7 +414,7 @@ func (a *App) renderGridSettingsPage(c *ui.Context) {
 		})
 	})
 
-	renderIconSection(c, tinadecui.IconSliders, "网格参数", "拖动滑块实时调整，仅设置短边格数以保证单元格 1:1 等比", nil, func() {
+	renderIconSection(c, tinadecui.IconSliders, i18n.T("grid.params.title"), i18n.T("grid.params.sub"), nil, func() {
 		cfg := a.State.Grid.Normalized()
 		densitySig := a.sliderSig("density", float64(cfg.Density))
 		gapSig := a.sliderSig("gap", float64(cfg.Gap))
@@ -462,7 +463,7 @@ func (a *App) renderGridSettingsPage(c *ui.Context) {
 		)
 	})
 
-	renderIconSection(c, iconRnd, "插槽圆角", "映射 TinadecUI 圆角 Token", nil, func() {
+	renderIconSection(c, iconRnd, i18n.T("grid.radius.title"), i18n.T("grid.radius.sub"), nil, func() {
 		ui.DynamicOn(a.settingsRevSig.Get, func(int) {
 			cfg := a.State.Grid.Normalized()
 			idx := 1
@@ -472,7 +473,7 @@ func (a *App) renderGridSettingsPage(c *ui.Context) {
 			case grid.RadiusRelaxed:
 				idx = 2
 			}
-			tinadecui.SegmentedTabsControlled(c, idx, []string{"紧致", "标准", "圆润"}, func(next int) {
+			tinadecui.SegmentedTabsControlled(c, idx, []string{i18n.T("grid.radius.tight"), i18n.T("grid.radius.std"), i18n.T("grid.radius.relaxed")}, func(next int) {
 				presets := []grid.RadiusPreset{grid.RadiusTight, grid.RadiusStandard, grid.RadiusRelaxed}
 				a.State.UpdateGrid(func(g *grid.Config) { g.Radius = presets[next] })
 				a.syncAll()
@@ -480,7 +481,7 @@ func (a *App) renderGridSettingsPage(c *ui.Context) {
 		})
 	})
 
-	renderIconSection(c, tinadecui.IconEye, "辅助显示与编辑", "控制桌面网格辅助线、坐标和编辑态", nil, func() {
+	renderIconSection(c, tinadecui.IconEye, i18n.T("grid.aux.title"), i18n.T("grid.aux.sub"), nil, func() {
 		ui.DynamicOn(a.settingsRevSig.Get, func(int) {
 			cfg := a.State.Grid.Normalized()
 			renderToggleRowWithDesc(c, tinadecui.IconGrid, "显示网格辅助线", "在桌面背景上显示 1:1 虚线网格参考", cfg.ShowGrid, func() {
@@ -499,9 +500,9 @@ func (a *App) renderGridSettingsPage(c *ui.Context) {
 		})
 	})
 
-	renderIconSection(c, tinadecui.IconRefresh, "布局重置", "恢复初始网格参数，或清空当前模式下的所有插槽", func() {
+	renderIconSection(c, tinadecui.IconRefresh, i18n.T("grid.reset.title"), i18n.T("grid.reset.sub"), func() {
 		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.NoShrink(true))).Children(func() {
-			tinadecui.ButtonWith(c, "恢复默认", tinadecui.ButtonOptions{
+			tinadecui.ButtonWith(c, i18n.T("grid.reset.btn"), tinadecui.ButtonOptions{
 				Variant: tinadecui.ButtonSecondary,
 				Size:    tinadecui.SizeSM,
 				Icon:    tinadecui.IconRefresh,
@@ -510,7 +511,7 @@ func (a *App) renderGridSettingsPage(c *ui.Context) {
 					a.syncAll()
 				},
 			})
-			tinadecui.ButtonWith(c, "清空插槽", tinadecui.ButtonOptions{
+			tinadecui.ButtonWith(c, i18n.T("grid.clear.btn"), tinadecui.ButtonOptions{
 				Variant: tinadecui.ButtonGhost,
 				Size:    tinadecui.SizeSM,
 				Icon:    tinadecui.IconTrash,
@@ -1177,19 +1178,19 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 		}
 		snap := a.getWeatherSnapshot(city, lat, lon, a.clockNow())
 		condLabel, condIcon, condTint := wmoInfo(snap.Code, snap.IsDay)
-		statusText := "实时数据"
+		statusText := i18n.T("weather.live")
 		statusTone := tinadecui.ToneSuccess
 		if !snap.Live {
-			statusText = "离线估算"
+			statusText = i18n.T("weather.offline")
 			statusTone = tinadecui.ToneNeutral
 		}
-		updatedLabel := "等待联网同步"
+		updatedLabel := i18n.T("weather.waiting")
 		if snap.Live && !snap.FetchedAt.IsZero() {
-			updatedLabel = snap.FetchedAt.Format("15:04 更新")
+			updatedLabel = snap.FetchedAt.Format("15:04")
 		}
-		dayNight := "日间"
+		rangeLabel := i18n.T("weather.dayRange")
 		if !snap.IsDay {
-			dayNight = "夜间"
+			rangeLabel = i18n.T("weather.nightRange")
 		}
 
 		heroBg := t.Panel.Alpha(0.94)
@@ -1240,7 +1241,7 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 							s.SingleLine(true),
 						))
 					})
-					tinadecui.ButtonWith(c, "刷新实况", tinadecui.ButtonOptions{
+					tinadecui.ButtonWith(c, i18n.T("weather.refresh"), tinadecui.ButtonOptions{
 						Variant: tinadecui.ButtonSecondary,
 						Size:    tinadecui.SizeSM,
 						Icon:    iconRefresh,
@@ -1320,12 +1321,12 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 					}
 					ui.Column().Style(s.Of(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(8))).Children(func() {
 						ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-							tile(iconSun, s.RGB(251, 146, 60), "体感温度", formatTemp(snap.FeelsC, unit))
-							tile(iconDroplets, s.RGB(56, 189, 248), "相对湿度", fmt.Sprintf("%d%%", snap.Humidity))
+							tile(iconSun, s.RGB(251, 146, 60), i18n.T("weather.feels"), formatTemp(snap.FeelsC, unit))
+							tile(iconDroplets, s.RGB(56, 189, 248), i18n.T("weather.humidity"), fmt.Sprintf("%d%%", snap.Humidity))
 						})
 						ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-							tile(iconWind, s.RGB(148, 163, 184), "风速", fmt.Sprintf("%.1f km/h", snap.WindKMH))
-							tile(iconClock, condTint, dayNight+"温差", formatTempDelta(snap.MaxC-snap.MinC, unit))
+							tile(iconWind, s.RGB(148, 163, 184), i18n.T("weather.wind"), fmt.Sprintf("%.1f km/h", snap.WindKMH))
+							tile(iconClock, condTint, rangeLabel, formatTempDelta(snap.MaxC-snap.MinC, unit))
 						})
 					})
 				})
@@ -1337,7 +1338,7 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16), s.Align(s.Stretch))).Children(func() {
 				// Hourly forecast strip.
 				ui.Column().Style(s.Of(s.Grow(1.15), s.Basis(0), s.MinWidth(0), s.Gap(8))).Children(func() {
-					ui.Text("逐小时预报").Style(s.Of(
+					ui.Text(i18n.T("weather.hourly")).Style(s.Of(
 						s.FontSize(11.5),
 						s.FontWeight(s.Semibold),
 						s.TextColor(t.TextSecondary),
@@ -1394,7 +1395,7 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 
 				// 3-Day forecast with aligned range bars.
 				ui.Column().Style(s.Of(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(8))).Children(func() {
-					ui.Text("未来三日预报").Style(s.Of(
+					ui.Text(i18n.T("weather.daily")).Style(s.Of(
 						s.FontSize(11.5),
 						s.FontWeight(s.Semibold),
 						s.TextColor(t.TextSecondary),
@@ -1454,7 +1455,7 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 	})
 
 	// 2. Scientific City Search & Preset Picker Card.
-	renderIconSection(c, iconSearch, "天气城市与实况", "搜索全球任意城市，或从常用地区快速切换", nil, func() {
+	renderIconSection(c, iconSearch, i18n.T("weather.card.title"), i18n.T("weather.card.sub"), nil, func() {
 		ui.DynamicOn(func() string {
 			_ = a.settingsRevSig.Get()
 			return fmt.Sprintf("%s|%v|%d|%s",
@@ -1465,15 +1466,15 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
 				ui.Box().Style(s.Of(s.Grow(1), s.MinWidth(0))).Children(func() {
 					ui.TextInput(a.weatherQuerySig).
-						Placeholder("输入城市名搜索，如 西安、青岛、Paris、Tokyo").
+						Placeholder(i18n.T("weather.search.ph")).
 						OnSubmit(func() {
 							a.runWeatherCitySearch(a.weatherQuerySig.Peek())
 						}).
 						Style(s.Of(s.Width(s.Fill)))
 				})
-				searchLbl := "搜索"
+				searchLbl := i18n.T("common.search")
 				if a.weatherSearching {
-					searchLbl = "搜索中…"
+					searchLbl = i18n.T("common.searching")
 				}
 				tinadecui.ButtonWith(c, searchLbl, tinadecui.ButtonOptions{
 					Variant:  tinadecui.ButtonPrimary,
@@ -1504,7 +1505,7 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 
 			if len(a.weatherSearchResults) > 0 {
 				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
-					ui.Text("搜索结果（点击切换全局城市）").Style(s.Of(s.FontSize(11), s.TextColor(t.TextMuted)))
+					ui.Text(i18n.T("weather.search.results")).Style(s.Of(s.FontSize(11), s.TextColor(t.TextMuted)))
 					ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
 						for _, r := range a.weatherSearchResults {
 							res := r
@@ -1539,7 +1540,7 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 									ui.Text(res.Name).Style(s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(t.TextPrimary), s.SingleLine(true)))
 									ui.Text(metaParts).Style(s.Of(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true)))
 								})
-								tinadecui.Badge(c, "设为当前", tinadecui.ToneInfo)
+								tinadecui.Badge(c, i18n.T("weather.search.set"), tinadecui.ToneInfo)
 							})
 						}
 					})
@@ -1547,7 +1548,7 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 			}
 
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-				ui.Text("常用地区").Style(s.Of(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(t.TextMuted)))
+				ui.Text(i18n.T("weather.presets")).Style(s.Of(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(t.TextMuted)))
 				// Balanced 3-column grid for neat, scientific alignment.
 				for rowStart := 0; rowStart < len(presetWeatherCities); rowStart += 3 {
 					end := min(len(presetWeatherCities), rowStart+3)
@@ -1610,7 +1611,7 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 	})
 
 	// 3. Display Units & Visibility Options Card.
-	renderIconSection(c, tinadecui.IconSliders, "单位与显示选项", "所有桌面与看板天气组件实时同步以下偏好", nil, func() {
+	renderIconSection(c, tinadecui.IconSliders, i18n.T("weather.units.title"), i18n.T("weather.units.sub"), nil, func() {
 		ui.DynamicOn(a.settingsRevSig.Get, func(int) {
 			wc := a.State.Weather
 			unitIdx := 0
@@ -1619,10 +1620,10 @@ func (a *App) renderWeatherSettingsPage(c *ui.Context) {
 			}
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(4, 0))).Children(func() {
 				ui.Column().Style(s.Of(s.Gap(1))).Children(func() {
-					ui.Text("温度单位").Style(s.Of(s.FontSize(t.Type.Compact), s.FontWeight(s.Medium), s.TextColor(t.TextPrimary)))
-					ui.Text("同时应用于实况预览与所有天气卡片").Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextMuted)))
+					ui.Text(i18n.T("weather.units.label")).Style(s.Of(s.FontSize(t.Type.Compact), s.FontWeight(s.Medium), s.TextColor(t.TextPrimary)))
+					ui.Text(i18n.T("weather.units.desc")).Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextMuted)))
 				})
-				tinadecui.SegmentedTabsControlled(c, unitIdx, []string{"摄氏 °C", "华氏 °F"}, func(next int) {
+				tinadecui.SegmentedTabsControlled(c, unitIdx, []string{i18n.T("weather.unit.c"), i18n.T("weather.unit.f")}, func(next int) {
 					u := "C"
 					if next == 1 {
 						u = "F"
@@ -1779,13 +1780,33 @@ func (a *App) renderAppearanceSettingsPage(c *ui.Context) {
 		themeIcon = tinadecui.IconMoon
 	}
 
-	renderIconSection(c, themeIcon, "主题模式", "Monochrome Zinc 纯黑白单色设计体系", nil, func() {
+	renderIconSection(c, iconGlobe, i18n.T("lang.title"), i18n.T("lang.sub"), nil, func() {
+		ui.DynamicOn(a.settingsRevSig.Get, func(int) {
+			curPref := i18n.NormalizePreference(a.State.Language)
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Wrap(true), s.Gap(8))).Children(func() {
+				for _, opt := range i18n.Options() {
+					o := opt
+					lbl := o.Label
+					if o.Code == i18n.LangAuto {
+						lbl = i18n.T("common.auto")
+					}
+					tinadecui.TagPill(c, lbl, curPref == o.Code, func() {
+						a.applyLanguage(o.Code)
+						a.State.SaveLayout()
+						a.syncAll()
+					})
+				}
+			})
+		})
+	})
+
+	renderIconSection(c, themeIcon, i18n.T("appearance.theme.title"), i18n.T("appearance.theme.sub"), nil, func() {
 		ui.DynamicOn(a.settingsRevSig.Get, func(int) {
 			modeIdx := 0
 			if a.State.DarkMode {
 				modeIdx = 1
 			}
-			tinadecui.SegmentedTabsControlled(c, modeIdx, []string{"浅色", "深色"}, func(idx int) {
+			tinadecui.SegmentedTabsControlled(c, modeIdx, []string{i18n.T("appearance.theme.light"), i18n.T("appearance.theme.dark")}, func(idx int) {
 				wantDark := idx == 1
 				if wantDark != a.State.DarkMode {
 					a.State.ToggleDarkMode()
@@ -1796,10 +1817,10 @@ func (a *App) renderAppearanceSettingsPage(c *ui.Context) {
 		})
 	})
 
-	renderIconSection(c, tinadecui.IconSparkles, "界面材质", "作用于组件卡片、Dock 栏与设置窗口（桌面模式下可透视壁纸）", nil, func() {
+	renderIconSection(c, tinadecui.IconSparkles, i18n.T("appearance.material.title"), i18n.T("appearance.material.sub"), nil, func() {
 		ui.DynamicOn(a.settingsRevSig.Get, func(int) {
 			matIdx := int(a.State.SurfaceMaterial)
-			tinadecui.SegmentedTabsControlled(c, matIdx, []string{"无效果", "毛玻璃", "液态玻璃"}, func(idx int) {
+			tinadecui.SegmentedTabsControlled(c, matIdx, []string{i18n.T("appearance.material.none"), i18n.T("appearance.material.frost"), i18n.T("appearance.material.glass")}, func(idx int) {
 				m := tinadecui.SurfaceMaterial(idx)
 				if m != a.State.SurfaceMaterial {
 					a.State.SetSurfaceMaterial(m)
@@ -1809,16 +1830,16 @@ func (a *App) renderAppearanceSettingsPage(c *ui.Context) {
 		})
 	})
 
-	renderIconSection(c, tinadecui.IconLayers, "叠放质感", "按需选择拟真微倾与 2.5D 扇形展开，或保持平直整洁", nil, func() {
+	renderIconSection(c, tinadecui.IconLayers, i18n.T("appearance.stack.title"), i18n.T("appearance.stack.sub"), nil, func() {
 		ui.DynamicOn(a.settingsRevSig.Get, func(int) {
-			renderToggleRowWithDesc(c, tinadecui.IconSparkles, "拟真叠放质感", "开启桌面卡片微倾歪曲与扇形展开弧度", a.State.StackTiltEnabled, func() {
+			renderToggleRowWithDesc(c, tinadecui.IconSparkles, i18n.T("appearance.stack.toggle"), i18n.T("appearance.stack.desc"), a.State.StackTiltEnabled, func() {
 				a.State.ToggleStackTilt()
 				a.syncAll()
 			})
 		})
 	})
 
-	renderIconSection(c, tinadecui.IconSparkles, "应用图标风格", "保留全部三套透明矢量标志，点击即可实时切换", nil, func() {
+	renderIconSection(c, tinadecui.IconSparkles, i18n.T("appearance.logo.title"), i18n.T("appearance.logo.sub"), nil, func() {
 		ui.DynamicOn(a.settingsRevSig.Get, func(int) {
 			ui.Row().
 				Style(s.Of(
@@ -1881,8 +1902,8 @@ func (a *App) renderAppearanceSettingsPage(c *ui.Context) {
 		})
 	})
 
-	renderIconSection(c, tinadecui.IconFileText, "字号缩放", "拖动滑块等比缩放 TinadecUI 全套排版，松手后立即生效", func() {
-		tinadecui.ButtonWith(c, "重置", tinadecui.ButtonOptions{
+	renderIconSection(c, tinadecui.IconFileText, i18n.T("appearance.font.title"), i18n.T("appearance.font.sub"), func() {
+		tinadecui.ButtonWith(c, i18n.T("common.reset"), tinadecui.ButtonOptions{
 			Variant: tinadecui.ButtonGhost,
 			Size:    tinadecui.SizeSM,
 			Icon:    tinadecui.IconRefresh,
@@ -1894,7 +1915,7 @@ func (a *App) renderAppearanceSettingsPage(c *ui.Context) {
 		})
 	}, func() {
 		fontSig := a.sliderSig("fontSize", float64(tinadecui.ClampBodyFont(a.State.BodyFontSize)))
-		sliderEl := a.renderSliderRow(c, tinadecui.IconFileText, "正文字号", fontSig,
+		sliderEl := a.renderSliderRow(c, tinadecui.IconFileText, i18n.T("appearance.font.label"), fontSig,
 			float64(tinadecui.MinBodyFont), float64(tinadecui.MaxBodyFont), float64(tinadecui.FontSliderStep),
 			func(v float64) string {
 				clamped := tinadecui.ClampBodyFont(float32(v))

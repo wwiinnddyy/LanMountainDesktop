@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	"github.com/LanMountain/LanMountainDesktop/internal/plugin"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	"github.com/egoist/mygo"
@@ -2991,5 +2992,92 @@ func TestS3UpdateSourceRoutingAndFallback(t *testing.T) {
 	// Open falls back cleanly to original URL when S3 returns 404.
 	if got := readAll(src.Open(context.Background(), srv.URL+"/fallback/only-github.tar.gz")); got != "from-github" {
 		t.Fatalf("expected GitHub fallback hit, got %q", got)
+	}
+}
+
+func TestI18nLiveSwitchAndPersistence(t *testing.T) {
+	defer i18n.SetActive(i18n.LangZhHans)
+
+	dir := t.TempDir()
+	a := New()
+	if err := a.State.EnablePersistenceAt(dir); err != nil && !os.IsNotExist(err) {
+		t.Fatalf("EnablePersistenceAt failed: %v", err)
+	}
+	a.State.SettingsSection = SettingsSectionAppearance
+	a.syncAll()
+
+	tt := ui.NewTester(a.SettingsView, 1020, 720)
+	tt.Frame()
+	if !tt.HasText("界面语言") {
+		t.Fatal("expected Chinese language card title initially")
+	}
+
+	// Switch to English live via applyLanguage + SaveLayout + syncAll.
+	a.applyLanguage(i18n.LangEn)
+	a.State.SaveLayout()
+	a.syncAll()
+	tt.Frame()
+	for _, must := range []string{"Language", "Theme", "Surface Material", "Stack Depth", "App Icon Style", "Text Scale", "Desktop & Grid", "Wallpaper & Window", "Status Bar & Dock", "Weather", "Appearance", "Plugins", "About & Updates"} {
+		if !tt.HasText(must) {
+			t.Fatalf("expected English string %q in Settings Appearance tab", must)
+		}
+	}
+
+	// Check Updates, Weather, and Plugins tabs in English.
+	for _, tc := range []struct {
+		sec  string
+		want []string
+	}{
+		{SettingsSectionUpdates, []string{"Update Channel & About", "Check for Updates", "GitHub Repo"}},
+		{SettingsSectionWeather, []string{"Weather Location & Live Conditions", "Units & Display", "Celsius °C"}},
+		{SettingsSectionPlugins, []string{"Installed", "Marketplace", "Import Package"}},
+	} {
+		a.State.SettingsSection = tc.sec
+		a.syncAll()
+		tt.Frame()
+		for _, must := range tc.want {
+			if !tt.HasText(must) {
+				t.Fatalf("section %s: expected English string %q", tc.sec, must)
+			}
+		}
+	}
+
+	// BoardLayer.Label() follows active locale.
+	if got := BoardLayerBottom.Label(); got != "Bottom" {
+		t.Fatalf("expected English BoardLayerBottom label 'Bottom', got %q", got)
+	}
+
+	// Verify Dock labels render English on Board Mode canvas.
+	dt := ui.NewTester(a.BoardView, 1020, 720)
+	dt.Frame()
+	for _, must := range []string{"Edit", "Settings", "Desktop"} {
+		if !dt.HasText(must) {
+			t.Fatalf("expected English Dock label %q", must)
+		}
+	}
+
+	// Verify layout.json persistence round-trip.
+	reloaded := NewState()
+	if err := reloaded.EnablePersistenceAt(dir); err != nil {
+		t.Fatalf("reload EnablePersistenceAt failed: %v", err)
+	}
+	if reloaded.Language != i18n.LangEn {
+		t.Fatalf("expected persisted Language %q, got %q", i18n.LangEn, reloaded.Language)
+	}
+
+	// Switch to Japanese and Traditional Chinese and verify live updates.
+	a.State.SettingsSection = SettingsSectionAppearance
+	a.applyLanguage(i18n.LangJa)
+	a.syncAll()
+	tt.Frame()
+	if !tt.HasText("表示言語") || !tt.HasText("情報と更新") {
+		t.Fatal("expected Japanese UI strings after switching to ja")
+	}
+
+	a.applyLanguage(i18n.LangZhHant)
+	a.syncAll()
+	tt.Frame()
+	if !tt.HasText("介面語言") || !tt.HasText("關於與更新") {
+		t.Fatal("expected Traditional Chinese UI strings after switching to zh-Hant")
 	}
 }

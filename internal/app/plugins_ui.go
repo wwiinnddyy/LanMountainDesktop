@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	"github.com/LanMountain/LanMountainDesktop/internal/plugin"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	"github.com/egoist/mygo"
@@ -924,7 +925,7 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 		ui.Row().
 			Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12))).
 			Children(func() {
-				tinadecui.SegmentedTabsControlled(c, tabIdx, []string{"已安装", "插件市场"}, func(next int) {
+				tinadecui.SegmentedTabsControlled(c, tabIdx, []string{i18n.T("plugins.tab.installed"), i18n.T("plugins.tab.market")}, func(next int) {
 					if next == 1 {
 						a.pluginSubTab = "market"
 						if a.pluginMarketIndex == nil && !a.pluginMarketLoading {
@@ -936,9 +937,9 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 					a.bumpSettings()
 				})
 				if a.pluginSubTab == "market" {
-					lbl := "刷新市场"
+					lbl := i18n.T("plugins.market.refresh")
 					if a.pluginMarketLoading {
-						lbl = "刷新中…"
+						lbl = i18n.T("common.refresh") + "…"
 					}
 					tinadecui.ButtonWith(c, lbl, tinadecui.ButtonOptions{
 						Variant:  tinadecui.ButtonSecondary,
@@ -967,7 +968,7 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 				))
 			banner.Children(func() {
 				ui.Icon(tinadecui.IconAlert).Style(s.Of(s.Size(16), s.TextColor(t.Warning), s.NoShrink(true)))
-				ui.Text("插件变更已保存，将在下次启动阑山桌面时加载生效。").Style(s.Of(
+				ui.Text(i18n.T("plugins.restart.banner")).Style(s.Of(
 					s.FontSize(t.Type.Compact),
 					s.FontWeight(s.Medium),
 					s.TextColor(t.TextPrimary),
@@ -1016,11 +1017,11 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 		}
 
 		// Unified import & directory management card.
-		renderIconSection(c, tinadecui.IconPackage, "插件包与目录",
-			"JS / Wasm 插件包（.lmdpkg / .zip），启动时安全加载",
+		renderIconSection(c, tinadecui.IconPackage, i18n.T("plugins.pkg.title"),
+			i18n.T("plugins.pkg.sub"),
 			func() {
 				ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.NoShrink(true))).Children(func() {
-					tinadecui.ButtonWith(c, "导入插件包", tinadecui.ButtonOptions{
+					tinadecui.ButtonWith(c, i18n.T("plugins.import"), tinadecui.ButtonOptions{
 						Variant: tinadecui.ButtonPrimary,
 						Size:    tinadecui.SizeSM,
 						Icon:    tinadecui.IconUpload,
@@ -1028,7 +1029,7 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 							a.pickPluginPackage(c)
 						},
 					})
-					tinadecui.ButtonWith(c, "打开目录", tinadecui.ButtonOptions{
+					tinadecui.ButtonWith(c, i18n.T("plugins.openDir"), tinadecui.ButtonOptions{
 						Variant: tinadecui.ButtonSecondary,
 						Size:    tinadecui.SizeSM,
 						Icon:    tinadecui.IconFolder,
@@ -1055,16 +1056,16 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 					Children(func() {
 						ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
 							jsTone := tinadecui.ToneNeutral
-							jsLbl := "JS · 未注册"
+							jsLbl := i18n.T("plugins.js.missing")
 							if a.Plugins != nil && a.Plugins.HasRuntime(plugin.RuntimeJS) {
 								jsTone = tinadecui.ToneSuccess
-								jsLbl = "JS · 已就绪"
+								jsLbl = i18n.T("plugins.js.ready")
 							}
 							wasmTone := tinadecui.ToneNeutral
-							wasmLbl := "Wasm · 未注册"
+							wasmLbl := i18n.T("plugins.wasm.missing")
 							if a.Plugins != nil && a.Plugins.HasRuntime(plugin.RuntimeWasm) {
 								wasmTone = tinadecui.ToneSuccess
-								wasmLbl = "Wasm · 已就绪"
+								wasmLbl = i18n.T("plugins.wasm.ready")
 							}
 							tinadecui.Badge(c, jsLbl, jsTone)
 							tinadecui.Badge(c, wasmLbl, wasmTone)
@@ -1083,9 +1084,9 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 		if len(list) == 0 {
 			tinadecui.EmptyState(c, tinadecui.EmptyStateProps{
 				Icon:        tinadecui.IconPackage,
-				Title:       "还没有安装外部插件",
-				Description: "已启用 JS (goja) 与 Wasm (wazero) 双沙盒运行时，导入 .lmdpkg / .zip 插件包并在重启后加载。",
-				ActionLabel: "导入插件包",
+				Title:       i18n.T("plugins.empty.title"),
+				Description: i18n.T("plugins.empty.desc"),
+				ActionLabel: i18n.T("plugins.import"),
 				OnAction: func() {
 					a.pickPluginPackage(c)
 				},
@@ -1165,7 +1166,7 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 							}
 							id := p.Manifest.ID
 							name := p.Manifest.Name
-							tinadecui.ButtonWith(c, "卸载", tinadecui.ButtonOptions{
+							tinadecui.ButtonWith(c, i18n.T("plugins.uninstall"), tinadecui.ButtonOptions{
 								Variant: tinadecui.ButtonGhost,
 								Size:    tinadecui.SizeSM,
 								Icon:    tinadecui.IconTrash,
@@ -1236,16 +1237,16 @@ func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, insta
 	}
 
 	// Search & runtime filter bar card.
-	renderIconSection(c, tinadecui.IconStore, "官方插件市场", "源：LanAirApp (mygo 分支) · 安装前自动校验 SHA-256", nil, func() {
+	renderIconSection(c, tinadecui.IconStore, i18n.T("plugins.market.title"), i18n.T("plugins.market.sub"), nil, func() {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
 			ui.Box().Style(s.Of(s.Grow(1), s.MinWidth(0))).Children(func() {
 				ui.TextInput(qSig).
-					Placeholder("搜索插件名称、作者或标签…").
+					Placeholder(i18n.T("plugins.market.ph")).
 					Style(s.Of(s.Width(s.Fill)))
 			})
 			ui.Row().Style(s.Of(s.Gap(6), s.NoShrink(true))).Children(func() {
 				for _, opt := range []struct{ id, label string }{
-					{"all", "全部"},
+					{"all", i18n.T("common.all")},
 					{plugin.RuntimeJS, "JS"},
 					{plugin.RuntimeWasm, "Wasm"},
 				} {
@@ -1360,17 +1361,17 @@ func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, insta
 
 						ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(8), s.NoShrink(true))).Children(func() {
 							if isInstalling {
-								tinadecui.ButtonWith(c, "安装中…", tinadecui.ButtonOptions{
+								tinadecui.ButtonWith(c, i18n.T("plugins.installing"), tinadecui.ButtonOptions{
 									Variant:  tinadecui.ButtonSecondary,
 									Size:     tinadecui.SizeSM,
 									Disabled: true,
 								})
 							} else if hasInstalled && instVer == entry.Version {
-								tinadecui.Badge(c, "已安装", tinadecui.ToneSuccess)
+								tinadecui.Badge(c, i18n.T("plugins.installed"), tinadecui.ToneSuccess)
 							} else {
-								lbl := "安装"
+								lbl := i18n.T("plugins.install")
 								if hasInstalled {
-									lbl = "更新至 v" + entry.Version
+									lbl = "v" + entry.Version
 								}
 								tinadecui.ButtonWith(c, lbl, tinadecui.ButtonOptions{
 									Variant: tinadecui.ButtonPrimary,

@@ -8,11 +8,14 @@ import (
 	"time"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	"github.com/LanMountain/LanMountainDesktop/internal/plugin"
 	"github.com/LanMountain/LanMountainDesktop/resources"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/ja"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	_ "github.com/egoist/mygo/locales/zh-Hant"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -298,8 +301,21 @@ func (a *App) syncSliderSigs() {
 	}
 }
 
+func (a *App) applyLanguage(pref string) {
+	norm := i18n.NormalizePreference(pref)
+	a.State.Language = norm
+	sysLoc := mygo.App.Locale()
+	resolved := i18n.Resolve(norm, sysLoc)
+	i18n.SetActive(resolved)
+	if norm == i18n.LangAuto {
+		mygo.App.SetLocale("")
+	} else {
+		mygo.App.SetLocale(resolved)
+	}
+}
+
 func (a *App) themeKey() string {
-	return fmt.Sprintf("%v|%s|%s|%s|%.2f|%s|%v",
+	return fmt.Sprintf("%v|%s|%s|%s|%.2f|%s|%v|%s",
 		a.State.DarkMode,
 		a.State.LogoStyle,
 		a.State.EffectiveVibrancy(),
@@ -307,6 +323,7 @@ func (a *App) themeKey() string {
 		tinadecui.ClampBodyFont(a.State.BodyFontSize),
 		a.State.WindowMode,
 		a.State.AlwaysOnTop,
+		i18n.Active(),
 	)
 }
 
@@ -1001,7 +1018,8 @@ func (a *App) Run() error {
 	// BEFORE creating the window so frame 0 renders the user's real saved board
 	// instantly with zero default-template flash or stall.
 	a.syncAll()
-	mygo.App.SetLanguages("zh-Hans")
+	mygo.App.SetLanguages(i18n.LangZhHans, i18n.LangZhHant, i18n.LangEn, i18n.LangJa)
+	a.applyLanguage(a.State.Language)
 	if a.State.DarkMode {
 		mygo.Theme.SetSource(mygo.ThemeDark)
 	} else {

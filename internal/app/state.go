@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	"github.com/LanMountain/LanMountainDesktop/resources"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 )
@@ -72,15 +73,15 @@ func (l BoardLayer) String() string {
 	}
 }
 
-// Label returns the localized Chinese label for l.
+// Label returns the localized label for l.
 func (l BoardLayer) Label() string {
 	switch l {
 	case BoardLayerBottom:
-		return "置底"
+		return i18n.T("layer.bottom")
 	case BoardLayerTop:
-		return "置顶"
+		return i18n.T("layer.top")
 	default:
-		return "常规"
+		return i18n.T("layer.normal")
 	}
 }
 
@@ -262,6 +263,7 @@ type State struct {
 	Weather            grid.WeatherConfig
 	DisabledPlugins    []string
 	ReceivePrereleases bool
+	Language           string // "auto", "zh-Hans", "zh-Hant", "en", "ja"
 	SurfaceMaterial    tinadecui.SurfaceMaterial
 	BodyFontSize       float32
 	ToastMessage       string
@@ -502,6 +504,7 @@ func (s *State) EnablePersistenceAt(dir string) error {
 			s.DisabledPlugins = nil
 		}
 		s.ReceivePrereleases = snap.ReceivePrereleases
+		s.Language = i18n.NormalizePreference(snap.Language)
 	}
 
 	lay := s.CurrentLayout()
@@ -657,6 +660,7 @@ func (s *State) SaveLayout() {
 		Weather:            &wc,
 		DisabledPlugins:    s.DisabledPlugins,
 		ReceivePrereleases: s.ReceivePrereleases,
+		Language:           s.Language,
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	"github.com/LanMountain/LanMountainDesktop/resources"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	s "github.com/egoist/mygo/style"
@@ -752,7 +753,7 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 											if a.State.WidgetDrawerOpen && !a.State.WidgetDrawerClosing {
 												libVar = tinadecui.ButtonPrimary
 											}
-											tinadecui.ButtonWith(c, dockLabel("组件库"), tinadecui.ButtonOptions{
+											tinadecui.ButtonWith(c, dockLabel(i18n.T("dock.widgets")), tinadecui.ButtonOptions{
 												Variant: libVar,
 												Size:    tinadecui.SizeSM,
 												Icon:    tinadecui.IconSparkles,
@@ -769,10 +770,10 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 								_ = a.slotsRevSig.Get()
 								return a.State.EditMode
 							}, func(editing bool) {
-								editLabel := dockLabel("编辑")
+								editLabel := dockLabel(i18n.T("dock.edit"))
 								editVar := tinadecui.ButtonGhost
 								if editing {
-									editLabel = dockLabel("完成")
+									editLabel = dockLabel(i18n.T("dock.done"))
 									editVar = tinadecui.ButtonPrimary
 								}
 								tinadecui.ButtonWith(c, editLabel, tinadecui.ButtonOptions{
@@ -797,7 +798,7 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 								})
 							})
 
-							tinadecui.ButtonWith(c, dockLabel("设置"), tinadecui.ButtonOptions{
+							tinadecui.ButtonWith(c, dockLabel(i18n.T("dock.settings")), tinadecui.ButtonOptions{
 								Variant: tinadecui.ButtonGhost,
 								Size:    tinadecui.SizeSM,
 								Icon:    tinadecui.IconSettings,
@@ -829,7 +830,7 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 										if adj {
 											btnVar = tinadecui.ButtonPrimary
 										}
-										tinadecui.ButtonWith(c, dockLabel("调整"), tinadecui.ButtonOptions{
+										tinadecui.ButtonWith(c, dockLabel(i18n.T("dock.adjust")), tinadecui.ButtonOptions{
 											Variant: btnVar,
 											Size:    tinadecui.SizeSM,
 											Icon:    iconFrameResize,
@@ -874,11 +875,11 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 									}
 									return a.DesktopOpen()
 								}, func(open bool) {
-									lbl := dockLabel("桌面")
+									lbl := dockLabel(i18n.T("dock.desktop"))
 									tip := "开启全屏桌面模式（与看板模式并存）"
 									btnVar := tinadecui.ButtonGhost
 									if open {
-										lbl = dockLabel("关闭桌面")
+										lbl = dockLabel(i18n.T("dock.closeDesktop"))
 										tip = "关闭全屏桌面模式，保留看板模式"
 										btnVar = tinadecui.ButtonSecondary
 									}
@@ -905,7 +906,7 @@ func (a *App) renderDockBar(c *ui.Context, isDesktop bool) {
 								})
 							} else {
 								// Desktop Mode: closes ONLY the fullscreen Desktop Mode window.
-								tinadecui.ButtonWith(c, dockLabel("关闭桌面"), tinadecui.ButtonOptions{
+								tinadecui.ButtonWith(c, dockLabel(i18n.T("dock.closeDesktop")), tinadecui.ButtonOptions{
 									Variant: tinadecui.ButtonGhost,
 									Size:    tinadecui.SizeSM,
 									Icon:    tinadecui.IconClose,

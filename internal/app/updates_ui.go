@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	"github.com/LanMountain/LanMountainDesktop/resources"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	"github.com/egoist/mygo"
@@ -145,10 +146,10 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 	ui.DynamicOn(a.settingsRevSig.Get, func(int) {
 		ver := a.appVersionString()
 		enabled := mygo.Updater.Enabled()
-		channelLbl := "正式版通道"
+		channelLbl := i18n.T("updates.channel.stable")
 		channelTone := tinadecui.ToneSuccess
 		if a.State.ReceivePrereleases {
-			channelLbl = "预发布通道 · RC / Beta"
+			channelLbl = i18n.T("updates.channel.pre")
 			channelTone = tinadecui.ToneInfo
 		}
 
@@ -176,7 +177,7 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 						}
 						ui.Column().Style(s.Of(s.Gap(4), s.MinWidth(0))).Children(func() {
 							ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(8), s.Wrap(true))).Children(func() {
-								ui.Text(appTitle).Style(s.Of(
+								ui.Text(i18n.T("app.title")).Style(s.Of(
 									s.FontSize(20),
 									s.FontWeight(s.Bold),
 									s.TextColor(t.TextPrimary),
@@ -184,19 +185,19 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 								tinadecui.Badge(c, "v"+ver, tinadecui.ToneNeutral)
 								tinadecui.Badge(c, channelLbl, channelTone)
 							})
-							statusMsg := "基于 MyGo + TinadecUI · 点击右侧检查更新"
+							statusMsg := i18n.T("updates.status.default")
 							if a.updateReady {
-								statusMsg = "新版本已下载并校验签名，重启应用后生效"
+								statusMsg = i18n.T("updates.status.ready")
 							} else if a.updateInstalling {
-								statusMsg = "正在下载并校验 Ed25519 签名…"
+								statusMsg = i18n.T("updates.status.install")
 							} else if a.updateChecking {
-								statusMsg = "正在检查 GitHub 最新版本…"
+								statusMsg = i18n.T("updates.status.checking")
 							} else if a.updateAvail != nil {
-								statusMsg = fmt.Sprintf("发现新版本 v%s，支持增量补丁更新", a.updateAvail.Version)
+								statusMsg = i18n.Tf("updates.status.available", a.updateAvail.Version)
 							} else if !enabled {
-								statusMsg = "当前为开发构建或包管理器安装，请通过 GitHub Releases 或包管理器更新"
+								statusMsg = i18n.T("updates.status.disabled")
 							} else if a.updateUpToDate {
-								statusMsg = fmt.Sprintf("已是最新版本（%s 检查）", a.updateCheckedAt.Format("15:04"))
+								statusMsg = i18n.Tf("updates.status.upToDate", a.updateCheckedAt.Format("15:04"))
 							}
 							ui.Text(statusMsg).Style(s.Of(
 								s.FontSize(t.Type.Meta),
@@ -207,7 +208,7 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 
 					ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(8), s.NoShrink(true))).Children(func() {
 						if a.updateReady {
-							tinadecui.ButtonWith(c, "立即重启", tinadecui.ButtonOptions{
+							tinadecui.ButtonWith(c, i18n.T("updates.relaunch"), tinadecui.ButtonOptions{
 								Variant: tinadecui.ButtonPrimary,
 								Size:    tinadecui.SizeSM,
 								Icon:    tinadecui.IconRefresh,
@@ -216,7 +217,7 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 								},
 							})
 						} else if a.updateAvail != nil && !a.updateInstalling {
-							tinadecui.ButtonWith(c, "下载并安装", tinadecui.ButtonOptions{
+							tinadecui.ButtonWith(c, i18n.T("updates.download"), tinadecui.ButtonOptions{
 								Variant: tinadecui.ButtonPrimary,
 								Size:    tinadecui.SizeSM,
 								Icon:    tinadecui.IconDownload,
@@ -225,11 +226,11 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 								},
 							})
 						} else {
-							checkLbl := "检查更新"
+							checkLbl := i18n.T("updates.check")
 							if a.updateChecking {
-								checkLbl = "检查中…"
+								checkLbl = i18n.T("updates.checking")
 							} else if a.updateInstalling {
-								checkLbl = "更新中…"
+								checkLbl = i18n.T("updates.installing")
 							}
 							tinadecui.ButtonWith(c, checkLbl, tinadecui.ButtonOptions{
 								Variant:  tinadecui.ButtonPrimary,
@@ -272,9 +273,9 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 				}
 				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
 					ui.Row().Style(s.Of(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center))).Children(func() {
-						lbl := "下载更新包"
+						lbl := i18n.T("updates.downloading")
 						if a.updateReady {
-							lbl = "更新完成"
+							lbl = i18n.T("updates.done")
 						}
 						ui.Text(lbl).Style(s.Of(s.FontSize(t.Type.Meta), s.FontWeight(s.Medium), s.TextColor(t.TextPrimary)))
 						ui.Text(meta).Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextMuted)))
@@ -333,9 +334,9 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 		}
 
 		// 3. Update channel preferences & project links.
-		renderIconSection(c, tinadecui.IconSettings, "更新通道与关于", "选择接收的版本通道或前往 GitHub 查看发布记录", nil, func() {
-			renderToggleRowWithDesc(c, tinadecui.IconSparkles, "接收预发布版本（RC / Beta）",
-				"开启后可提前体验 1.0.0-rc 等测试版本，并自动平滑升级到正式版",
+		renderIconSection(c, tinadecui.IconSettings, i18n.T("updates.card.title"), i18n.T("updates.card.sub"), nil, func() {
+			renderToggleRowWithDesc(c, tinadecui.IconSparkles, i18n.T("updates.pre.title"),
+				i18n.T("updates.pre.desc"),
 				a.State.ReceivePrereleases,
 				func() {
 					next := !a.State.ReceivePrereleases
@@ -348,12 +349,12 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 			)
 			ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(1), s.Margin(6, 0), s.Background(t.BorderDefault.Alpha(0.35))))
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10), s.Wrap(true))).Children(func() {
-				ui.Text("更新源：雨云 S3 (cn-nb2) 加速 · GitHub 自动回退 · Ed25519 验签").Style(s.Of(
+				ui.Text(i18n.T("updates.source.note")).Style(s.Of(
 					s.FontSize(t.Type.Meta),
 					s.TextColor(t.TextMuted),
 				))
 				ui.Row().Style(s.Of(s.Gap(8), s.NoShrink(true))).Children(func() {
-					tinadecui.ButtonWith(c, "查看全部发布版本", tinadecui.ButtonOptions{
+					tinadecui.ButtonWith(c, i18n.T("updates.releases.btn"), tinadecui.ButtonOptions{
 						Variant: tinadecui.ButtonSecondary,
 						Size:    tinadecui.SizeSM,
 						Icon:    tinadecui.IconExternalLink,
@@ -361,7 +362,7 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 							go func() { _ = mygo.Shell.OpenExternal(releasesURL) }()
 						},
 					})
-					tinadecui.ButtonWith(c, "GitHub 仓库", tinadecui.ButtonOptions{
+					tinadecui.ButtonWith(c, i18n.T("updates.repo.btn"), tinadecui.ButtonOptions{
 						Variant: tinadecui.ButtonGhost,
 						Size:    tinadecui.SizeSM,
 						Icon:    tinadecui.IconCode,
