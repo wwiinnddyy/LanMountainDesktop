@@ -109,16 +109,21 @@ jobs:
           mkdir -p dist-upload
           case "${{ matrix.label }}" in
             windows)
-              cp build/*.exe build/*.zip dist-upload/ 2>/dev/null || true
+              cp build/windows-*/*setup*.exe build/*-setup-*.exe build/*.zip dist-upload/ 2>/dev/null || true
               ;;
             macos)
-              cp build/*.dmg dist-upload/ 2>/dev/null || true
+              cp build/darwin-*/*.dmg build/*.dmg dist-upload/ 2>/dev/null || true
               if [ -d "build/darwin-universal" ]; then
                 (cd build/darwin-universal && zip -r "../../dist-upload/lanmountain-desktop-darwin-universal-app.zip" ./*.app) || true
               fi
               ;;
             linux)
-              cp build/*.tar.gz build/*.deb build/*.rpm build/PKGBUILD dist-upload/ 2>/dev/null || true
+              cp build/linux-*/*.tar.gz build/linux-*/*.deb build/linux-*/*.rpm dist-upload/ 2>/dev/null || true
+              for arch in amd64 arm64; do
+                if [ -f "build/linux-${arch}/PKGBUILD" ]; then
+                  cp "build/linux-${arch}/PKGBUILD" "dist-upload/PKGBUILD-${arch}"
+                fi
+              done
               ;;
           esac
           ls -lh dist-upload/
