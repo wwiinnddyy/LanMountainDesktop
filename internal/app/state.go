@@ -3,6 +3,8 @@ package app
 import (
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
 	"github.com/LanMountain/LanMountainDesktop/resources"
@@ -264,6 +266,8 @@ type State struct {
 	BodyFontSize       float32
 	ToastMessage       string
 	layoutPath         string
+	desktopLayoutPath  string
+	boardLayoutPath    string
 }
 
 // cloneSlotsWithPrefix deep-copies a slice of slots (including items and config maps)
@@ -399,172 +403,258 @@ func (s *State) SetCanvasSize(cw, ch float32) {
 	}
 }
 
-// EnableDefaultPersistence loads any saved grid layout from the user config dir
-// and configures automatic saves on mutations.
+func (s *State) modeLayoutPaths() (desktopPath, boardPath string) {
+	if s.desktopLayoutPath != "" || s.boardLayoutPath != "" {
+		return s.desktopLayoutPath, s.boardLayoutPath
+	}
+	if s.layoutPath == "" {
+		return "", ""
+	}
+	dir := filepath.Dir(s.layoutPath)
+	return filepath.Join(dir, "desktop.json"), filepath.Join(dir, "board.json")
+}
+
+// EnableDefaultPersistence loads shared app preferences from layout.json and
+// loads Desktop Mode (desktop.json) and Board Mode (board.json) as strictly
+// independent layout files with zero cross-mode copying.
 func (s *State) EnableDefaultPersistence() error {
 	path, err := grid.DefaultLayoutPath()
 	if err != nil {
 		return err
 	}
-	s.layoutPath = path
-	snap, err := grid.LoadFrom(path)
-	if err != nil {
-		return err
+	return s.EnablePersistenceAt(filepath.Dir(path))
+}
+
+// EnablePersistenceAt initializes and loads layout.json, desktop.json, and
+// board.json rooted at dir.
+func (s *State) EnablePersistenceAt(dir string) error {
+	s.layoutPath = filepath.Join(dir, "layout.json")
+	s.desktopLayoutPath = filepath.Join(dir, "desktop.json")
+	s.boardLayoutPath = filepath.Join(dir, "board.json")
+
+	snap, snapErr := grid.LoadFrom(s.layoutPath)
+	if snapErr == nil {
+		s.Grid = snap.Config.Normalized()
+		s.LogoStyle = resources.ParseLogoStyle(snap.LogoStyle)
+		switch snap.Vibrancy {
+		case "acrylic":
+			s.Vibrancy = VibrancyAcrylic
+		case "mica":
+			s.Vibrancy = VibrancyMica
+		default:
+			s.Vibrancy = VibrancyOpaque
+		}
+		s.DarkMode = snap.DarkMode
+		if snap.SurfaceMaterial != "" {
+			s.SurfaceMaterial = tinadecui.ParseSurfaceMaterial(snap.SurfaceMaterial)
+		}
+		s.StackTiltEnabled = !snap.DisableStackTilt
+		if snap.WindowMode == "desktop" {
+			s.WindowMode = WindowModeDesktop
+		} else {
+			s.WindowMode = WindowModeWindowed
+		}
+		s.AlwaysOnTop = snap.AlwaysOnTop
+		s.BlockWinGestures = snap.BlockWinGestures
+		if snap.BoardBounds != nil && snap.BoardBounds.Width > 0 && snap.BoardBounds.Height > 0 {
+			b := *snap.BoardBounds
+			if b.Width < minBoardWidth {
+				b.Width = minBoardWidth
+			}
+			if b.Height < minBoardHeight {
+				b.Height = minBoardHeight
+			}
+			s.BoardBounds = &b
+		}
+		if snap.BoardLayer != "" {
+			s.BoardLayer = ParseBoardLayer(snap.BoardLayer)
+			s.AlwaysOnTop = s.BoardLayer == BoardLayerTop
+		} else if s.AlwaysOnTop {
+			s.BoardLayer = BoardLayerTop
+		} else {
+			s.BoardLayer = BoardLayerNormal
+		}
+		s.WallpaperPath = snap.WallpaperPath
+		s.WallpaperBlur = clampf32(snap.WallpaperBlur, 0, 40)
+		s.WallpaperDim = clampf32(snap.WallpaperDim, 0, 0.75)
+		if snap.DockSize > 0 {
+			s.DockSize = clampf32(snap.DockSize, minDockHeight, maxDockHeight)
+		} else {
+			s.DockSize = defaultDockHeight
+		}
+		if snap.StatusBar != nil {
+			s.StatusBar = *snap.StatusBar
+		} else {
+			s.StatusBar = grid.DefaultStatusBarConfig()
+		}
+		if snap.Weather != nil && snap.Weather.City != "" {
+			w := *snap.Weather
+			if w.Unit != "F" {
+				w.Unit = "C"
+			}
+			s.Weather = w
+		} else {
+			s.Weather = grid.DefaultWeatherConfig()
+		}
+		if len(snap.DisabledPlugins) > 0 {
+			s.DisabledPlugins = append([]string(nil), snap.DisabledPlugins...)
+		} else {
+			s.DisabledPlugins = nil
+		}
+		s.ReceivePrereleases = snap.ReceivePrereleases
 	}
-	s.Grid = snap.Config.Normalized()
-	// Reflow each desktop page independently so widgets on different pages never collide on load.
+
+	lay := s.CurrentLayout()
+
+	// 1. Desktop Mode loads strictly from desktop.json (one-time migration from legacy layout.json).
+	if dDoc, err := grid.LoadModeLayout(s.desktopLayoutPath); err == nil {
+		s.applyLoadedDesktopLayout(lay, dDoc.Slots, dDoc.PageCount)
+	} else if snapErr == nil && os.IsNotExist(err) {
+		s.applyLoadedDesktopLayout(lay, snap.Slots, snap.DesktopPageCount)
+		s.SaveDesktopLayout()
+	}
+
+	// 2. Board Mode loads strictly from board.json — NEVER copies Desktop Mode Page 0!
+	if bDoc, err := grid.LoadModeLayout(s.boardLayoutPath); err == nil {
+		s.applyLoadedBoardLayout(lay, bDoc.Slots)
+	} else if snapErr == nil && os.IsNotExist(err) {
+		// One-time migration only when legacy layout.json explicitly persisted boardSlots.
+		// Otherwise Board Mode starts cleanly empty ([]grid.Slot{}).
+		if snap.BoardSlots != nil {
+			s.applyLoadedBoardLayout(lay, snap.BoardSlots)
+		} else {
+			s.BoardSlots = []grid.Slot{}
+		}
+		s.SaveBoardLayout()
+	}
+
+	s.nextSlotSeq = s.computeNextSeq()
+	s.nextItemSeq = s.computeNextItemSeq()
+	if snapErr != nil {
+		return snapErr
+	}
+	return nil
+}
+
+func (s *State) applyLoadedDesktopLayout(lay grid.Layout, raw []grid.Slot, pageCount int) {
 	maxPage := 0
-	for i := range snap.Slots {
-		if snap.Slots[i].Page < 0 {
-			snap.Slots[i].Page = 0
+	cp := make([]grid.Slot, len(raw))
+	copy(cp, raw)
+	for i := range cp {
+		if cp[i].Page < 0 {
+			cp[i].Page = 0
 		}
-		if snap.Slots[i].Page > maxPage {
-			maxPage = snap.Slots[i].Page
+		if cp[i].Page > maxPage {
+			maxPage = cp[i].Page
 		}
 	}
-	if snap.DesktopPageCount > maxPage+1 {
-		s.DesktopPageCount = snap.DesktopPageCount
+	if pageCount > maxPage+1 {
+		s.DesktopPageCount = pageCount
 	} else {
 		s.DesktopPageCount = maxPage + 1
 	}
-	lay := s.CurrentLayout()
-	s.Slots = reflowByPage(lay, snap.Slots, s.DesktopPageCount)
+	s.Slots = reflowByPage(lay, cp, s.DesktopPageCount)
+	if s.Slots == nil {
+		s.Slots = []grid.Slot{}
+	}
 	if s.DesktopPage >= s.DesktopPageCount {
 		s.DesktopPage = s.DesktopPageCount - 1
 	}
 	cleanLegacyEmptyLayers(s.Slots)
-
-	// Load independent Board Mode slots when present; otherwise seed from Desktop Page 0
-	// so existing layout.json users seamlessly keep their widgets in both modes.
-	if snap.BoardSlots != nil {
-		boardRaw := make([]grid.Slot, len(snap.BoardSlots))
-		copy(boardRaw, snap.BoardSlots)
-		for i := range boardRaw {
-			boardRaw[i].Page = 0
-			if !hasPrefix(boardRaw[i].ID, "board-") {
-				boardRaw[i].ID = "board-" + boardRaw[i].ID
-			}
-			for j := range boardRaw[i].Items {
-				if boardRaw[i].Items[j].ID != "" && !hasPrefix(boardRaw[i].Items[j].ID, "board-") {
-					boardRaw[i].Items[j].ID = "board-" + boardRaw[i].Items[j].ID
-				}
-			}
-		}
-		s.BoardSlots = lay.Reflow(boardRaw)
-		cleanLegacyEmptyLayers(s.BoardSlots)
-	} else {
-		var page0 []grid.Slot
-		for _, sl := range s.Slots {
-			if sl.Page == 0 {
-				page0 = append(page0, sl)
-			}
-		}
-		s.BoardSlots = cloneSlotsWithPrefix(page0, "board-")
-	}
-	s.LogoStyle = resources.ParseLogoStyle(snap.LogoStyle)
-	switch snap.Vibrancy {
-	case "acrylic":
-		s.Vibrancy = VibrancyAcrylic
-	case "mica":
-		s.Vibrancy = VibrancyMica
-	default:
-		s.Vibrancy = VibrancyOpaque
-	}
-	s.DarkMode = snap.DarkMode
-	if snap.SurfaceMaterial != "" {
-		s.SurfaceMaterial = tinadecui.ParseSurfaceMaterial(snap.SurfaceMaterial)
-	}
-	s.StackTiltEnabled = !snap.DisableStackTilt
-	if snap.WindowMode == "desktop" {
-		s.WindowMode = WindowModeDesktop
-	} else {
-		s.WindowMode = WindowModeWindowed
-	}
-	s.AlwaysOnTop = snap.AlwaysOnTop
-	s.BlockWinGestures = snap.BlockWinGestures
-	if snap.BoardBounds != nil && snap.BoardBounds.Width > 0 && snap.BoardBounds.Height > 0 {
-		b := *snap.BoardBounds
-		if b.Width < minBoardWidth {
-			b.Width = minBoardWidth
-		}
-		if b.Height < minBoardHeight {
-			b.Height = minBoardHeight
-		}
-		s.BoardBounds = &b
-	}
-	if snap.BoardLayer != "" {
-		s.BoardLayer = ParseBoardLayer(snap.BoardLayer)
-		s.AlwaysOnTop = s.BoardLayer == BoardLayerTop
-	} else if s.AlwaysOnTop {
-		s.BoardLayer = BoardLayerTop
-	} else {
-		s.BoardLayer = BoardLayerNormal
-	}
-	s.WallpaperPath = snap.WallpaperPath
-	s.WallpaperBlur = clampf32(snap.WallpaperBlur, 0, 40)
-	s.WallpaperDim = clampf32(snap.WallpaperDim, 0, 0.75)
-	if snap.DockSize > 0 {
-		s.DockSize = clampf32(snap.DockSize, minDockHeight, maxDockHeight)
-	} else {
-		s.DockSize = defaultDockHeight
-	}
-	if snap.StatusBar != nil {
-		s.StatusBar = *snap.StatusBar
-	} else {
-		s.StatusBar = grid.DefaultStatusBarConfig()
-	}
-	if snap.Weather != nil && snap.Weather.City != "" {
-		w := *snap.Weather
-		if w.Unit != "F" {
-			w.Unit = "C"
-		}
-		s.Weather = w
-	} else {
-		s.Weather = grid.DefaultWeatherConfig()
-	}
-	if len(snap.DisabledPlugins) > 0 {
-		s.DisabledPlugins = append([]string(nil), snap.DisabledPlugins...)
-	} else {
-		s.DisabledPlugins = nil
-	}
-	s.ReceivePrereleases = snap.ReceivePrereleases
-	s.nextSlotSeq = s.computeNextSeq()
-	s.nextItemSeq = s.computeNextItemSeq()
-	return nil
 }
 
-// SaveLayout writes the current grid config and slots to disk when persistence is enabled.
+func (s *State) applyLoadedBoardLayout(lay grid.Layout, raw []grid.Slot) {
+	boardRaw := make([]grid.Slot, len(raw))
+	copy(boardRaw, raw)
+	for i := range boardRaw {
+		boardRaw[i].Page = 0
+		if !hasPrefix(boardRaw[i].ID, "board-") {
+			boardRaw[i].ID = "board-" + boardRaw[i].ID
+		}
+		for j := range boardRaw[i].Items {
+			if boardRaw[i].Items[j].ID != "" && !hasPrefix(boardRaw[i].Items[j].ID, "board-") {
+				boardRaw[i].Items[j].ID = "board-" + boardRaw[i].Items[j].ID
+			}
+		}
+	}
+	s.BoardSlots = lay.Reflow(boardRaw)
+	if s.BoardSlots == nil {
+		s.BoardSlots = []grid.Slot{}
+	}
+	cleanLegacyEmptyLayers(s.BoardSlots)
+}
+
+// SaveDesktopLayout persists only Desktop Mode's independent desktop.json file.
+func (s *State) SaveDesktopLayout() {
+	dPath, _ := s.modeLayoutPaths()
+	if dPath == "" {
+		return
+	}
+	slots := s.Slots
+	if slots == nil {
+		slots = []grid.Slot{}
+	}
+	_ = grid.SaveModeLayout(dPath, grid.ModeLayout{
+		PageCount: max(1, s.DesktopPageCount),
+		Slots:     slots,
+	})
+}
+
+// SaveBoardLayout persists only Board Mode's independent board.json file.
+func (s *State) SaveBoardLayout() {
+	_, bPath := s.modeLayoutPaths()
+	if bPath == "" {
+		return
+	}
+	slots := s.BoardSlots
+	if slots == nil {
+		slots = []grid.Slot{}
+	}
+	_ = grid.SaveModeLayout(bPath, grid.ModeLayout{
+		PageCount: 1,
+		Slots:     slots,
+	})
+}
+
+// SaveLayout writes shared app preferences to layout.json and persists Desktop Mode
+// (desktop.json) and Board Mode (board.json) independently.
 func (s *State) SaveLayout() {
 	if s.layoutPath == "" {
 		return
 	}
 	sb := s.StatusBar
 	wc := s.Weather
+	deskOut := s.Slots
+	if deskOut == nil {
+		deskOut = []grid.Slot{}
+	}
 	boardOut := s.BoardSlots
 	if boardOut == nil {
 		boardOut = []grid.Slot{}
 	}
+	s.SaveDesktopLayout()
+	s.SaveBoardLayout()
 	_ = grid.SaveTo(s.layoutPath, grid.Snapshot{
-		Config:           s.Grid,
-		Slots:            s.Slots,
-		BoardSlots:       boardOut,
-		LogoStyle:        string(s.LogoStyle),
-		Vibrancy:         s.Vibrancy.String(),
-		DarkMode:         s.DarkMode,
-		SurfaceMaterial:  s.SurfaceMaterial.String(),
-		DisableStackTilt: !s.StackTiltEnabled,
-		WindowMode:       s.WindowMode.String(),
-		BoardLayer:       s.BoardLayer.String(),
-		BoardBounds:      s.BoardBounds,
-		DesktopPageCount: max(1, s.DesktopPageCount),
-		BlockWinGestures: s.BlockWinGestures,
-		AlwaysOnTop:      s.AlwaysOnTop,
-		WallpaperPath:    s.WallpaperPath,
-		WallpaperBlur:    s.WallpaperBlur,
-		WallpaperDim:     s.WallpaperDim,
-		DockSize:         s.DockHeight(),
-		StatusBar:        &sb,
-		Weather:          &wc,
+		Config:             s.Grid,
+		Slots:              deskOut,
+		BoardSlots:         boardOut,
+		LogoStyle:          string(s.LogoStyle),
+		Vibrancy:           s.Vibrancy.String(),
+		DarkMode:           s.DarkMode,
+		SurfaceMaterial:    s.SurfaceMaterial.String(),
+		DisableStackTilt:   !s.StackTiltEnabled,
+		WindowMode:         s.WindowMode.String(),
+		BoardLayer:         s.BoardLayer.String(),
+		BoardBounds:        s.BoardBounds,
+		DesktopPageCount:   max(1, s.DesktopPageCount),
+		BlockWinGestures:   s.BlockWinGestures,
+		AlwaysOnTop:        s.AlwaysOnTop,
+		WallpaperPath:      s.WallpaperPath,
+		WallpaperBlur:      s.WallpaperBlur,
+		WallpaperDim:       s.WallpaperDim,
+		DockSize:           s.DockHeight(),
+		StatusBar:          &sb,
+		Weather:            &wc,
 		DisabledPlugins:    s.DisabledPlugins,
 		ReceivePrereleases: s.ReceivePrereleases,
 	})

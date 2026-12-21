@@ -1800,7 +1800,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 				}
 
 				pad := float32(10)
-				if sl, ok := a.State.DisplaySlot(id); ok {
+				if sl, ok := a.State.DisplaySlotIn(isDesktop, id); ok {
 					if sl.ActiveItem().IsAnyMarkdownNote() {
 						pad = 0
 					} else {
@@ -2153,7 +2153,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 					_ = a.selectedSig.Get()
 					lay, _, _ := a.layoutFromContext(c)
 					gripHit := float32(44)
-					if sl, ok := a.State.DisplaySlot(id); ok {
+					if sl, ok := a.State.DisplaySlotIn(isDesktop, id); ok {
 						sr := lay.SlotRect(sl.Col, sl.Row, sl.ColSpan, sl.RowSpan)
 						if sr.W > 0 && sr.H > 0 {
 							gripHit = clampf32(min(44, min(sr.W*0.36, sr.H*0.36)), 30, 44)

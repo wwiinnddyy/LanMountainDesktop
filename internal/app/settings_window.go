@@ -515,7 +515,7 @@ func (a *App) renderGridSettingsPage(c *ui.Context) {
 				Size:    tinadecui.SizeSM,
 				Icon:    tinadecui.IconTrash,
 				OnClick: func() {
-					a.State.ClearSlots()
+					a.State.ClearSlotsIn(a.DesktopOpen())
 					a.syncAll()
 				},
 			})

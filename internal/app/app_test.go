@@ -2278,48 +2278,65 @@ func TestBoardAndDesktopSlotIndependence(t *testing.T) {
 		t.Fatalf("deleting Board slot affected Desktop Mode: want %d, got %d", origDeskLen+1, len(a.State.Slots))
 	}
 
-	// 4. Verify persistence writes separate "slots" and "boardSlots" arrays.
-	snap, err := grid.LoadFrom(path)
+	// 4. Verify persistence writes independent desktop.json and board.json files.
+	dPath := filepath.Join(tmpDir, "desktop.json")
+	bPath := filepath.Join(tmpDir, "board.json")
+	dDoc, err := grid.LoadModeLayout(dPath)
 	if err != nil {
-		t.Fatalf("LoadFrom failed: %v", err)
+		t.Fatalf("LoadModeLayout(desktop.json) failed: %v", err)
 	}
-	if len(snap.Slots) != origDeskLen+1 || len(snap.BoardSlots) != origBoardLen {
-		t.Fatalf("unexpected persisted counts: slots=%d boardSlots=%d", len(snap.Slots), len(snap.BoardSlots))
+	bDoc, err := grid.LoadModeLayout(bPath)
+	if err != nil {
+		t.Fatalf("LoadModeLayout(board.json) failed: %v", err)
+	}
+	if len(dDoc.Slots) != origDeskLen+1 || len(bDoc.Slots) != origBoardLen {
+		t.Fatalf("unexpected persisted counts: desktop.json=%d board.json=%d", len(dDoc.Slots), len(bDoc.Slots))
 	}
 	foundClockInDesk := false
-	for _, sl := range snap.Slots {
+	for _, sl := range dDoc.Slots {
 		if sl.ID == dClock.ID {
 			foundClockInDesk = true
 		}
 	}
-	for _, sl := range snap.BoardSlots {
+	for _, sl := range bDoc.Slots {
 		if sl.ID == dClock.ID {
-			t.Fatalf("desktop widget %q leaked into persisted boardSlots", dClock.ID)
+			t.Fatalf("desktop widget %q leaked into board.json", dClock.ID)
 		}
 	}
 	if !foundClockInDesk {
-		t.Fatalf("expected %q persisted in desktop slots", dClock.ID)
+		t.Fatalf("expected %q persisted in desktop.json", dClock.ID)
 	}
 
-	// 5. Verify legacy migration when boardSlots is absent (nil) in layout.json.
-	legacySnap := grid.Snapshot{
-		Config: grid.DefaultConfig(),
-		Slots: []grid.Slot{
-			{ID: "slot-1", Label: "P0", Page: 0, Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
-			{ID: "slot-2", Label: "P1", Page: 1, Col: 0, Row: 0, ColSpan: 2, RowSpan: 2},
-		},
-		DesktopPageCount: 2,
+	// 5. Empty Board Mode persists as "slots": [] in board.json and MUST stay empty
+	// on reload while Desktop Mode keeps every widget intact!
+	a.State.ClearSlotsIn(false)
+	reloaded := NewState()
+	if err := reloaded.EnablePersistenceAt(tmpDir); err != nil {
+		t.Fatalf("EnablePersistenceAt failed: %v", err)
 	}
-	legacyPath := filepath.Join(tmpDir, "legacy.json")
-	if err := grid.SaveTo(legacyPath, legacySnap); err != nil {
-		t.Fatalf("SaveTo legacy failed: %v", err)
+	if len(reloaded.BoardSlots) != 0 {
+		t.Fatalf("expected empty Board Mode after reload, got %d slots", len(reloaded.BoardSlots))
 	}
-	loaded, err := grid.LoadFrom(legacyPath)
-	if err != nil {
-		t.Fatalf("LoadFrom legacy failed: %v", err)
+	if len(reloaded.Slots) != origDeskLen+1 {
+		t.Fatalf("expected Desktop Mode untouched with %d slots, got %d", origDeskLen+1, len(reloaded.Slots))
 	}
-	if loaded.BoardSlots != nil {
-		t.Fatalf("expected nil BoardSlots in legacy snapshot, got %+v", loaded.BoardSlots)
+
+	// 6. Legacy migration when board.json does NOT exist and layout.json lacks boardSlots
+	// MUST NOT copy Desktop Page 0 into Board Mode!
+	legacyDir := t.TempDir()
+	rawLegacy := `{"config":{"density":6},"slots":[{"id":"slot-1","label":"P0","page":0,"col":0,"row":0,"colSpan":2,"rowSpan":2}],"desktopPageCount":1}`
+	if err := os.WriteFile(filepath.Join(legacyDir, "layout.json"), []byte(rawLegacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mig := NewState()
+	if err := mig.EnablePersistenceAt(legacyDir); err != nil {
+		t.Fatalf("EnablePersistenceAt legacy failed: %v", err)
+	}
+	if len(mig.Slots) != 1 {
+		t.Fatalf("expected Desktop Mode migrated with 1 slot, got %d", len(mig.Slots))
+	}
+	if len(mig.BoardSlots) != 0 {
+		t.Fatalf("expected Board Mode NOT copied from Desktop Page 0, got %d slots", len(mig.BoardSlots))
 	}
 }
 

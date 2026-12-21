@@ -67,11 +67,20 @@ type WindowBounds struct {
 	HasPos bool `json:"hasPos,omitempty"`
 }
 
-// Snapshot is the persisted desktop grid layout document.
+// ModeLayout is an independent persisted layout document for a single desktop
+// system (either desktop.json for Desktop Mode or board.json for Board Mode).
+// Slots intentionally omits `omitempty` so an empty layout is persisted as
+// `"slots": []` and never mistaken for an unset/missing configuration.
+type ModeLayout struct {
+	PageCount int    `json:"pageCount,omitempty"`
+	Slots     []Slot `json:"slots"`
+}
+
+// Snapshot is the persisted desktop app config document (layout.json).
 type Snapshot struct {
 	Config           Config           `json:"config"`
-	Slots            []Slot           `json:"slots"`                // Desktop Mode (multi-page) independent slot layout
-	BoardSlots       []Slot           `json:"boardSlots,omitempty"` // Board Mode independent single-board slot layout
+	Slots            []Slot           `json:"slots"`      // Legacy Desktop Mode slots (migrated to desktop.json)
+	BoardSlots       []Slot           `json:"boardSlots"` // Legacy Board Mode slots (migrated to board.json; no omitempty!)
 	LogoStyle        string           `json:"logoStyle,omitempty"`
 	Vibrancy         string           `json:"vibrancy,omitempty"`
 	DarkMode         bool             `json:"darkMode,omitempty"`
@@ -100,6 +109,56 @@ func DefaultLayoutPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "LanMountainDesktop", "layout.json"), nil
+}
+
+// DefaultDesktopLayoutPath returns the independent Desktop Mode layout file path (desktop.json).
+func DefaultDesktopLayoutPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "LanMountainDesktop", "desktop.json"), nil
+}
+
+// DefaultBoardLayoutPath returns the independent Board Mode layout file path (board.json).
+func DefaultBoardLayoutPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "LanMountainDesktop", "board.json"), nil
+}
+
+// LoadModeLayout reads a standalone desktop.json or board.json layout file.
+func LoadModeLayout(path string) (ModeLayout, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ModeLayout{}, err
+	}
+	var doc ModeLayout
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return ModeLayout{}, err
+	}
+	if doc.Slots == nil {
+		doc.Slots = []Slot{}
+	}
+	return doc, nil
+}
+
+// SaveModeLayout writes a standalone desktop.json or board.json layout file,
+// always serializing an empty slice as `"slots": []`.
+func SaveModeLayout(path string, doc ModeLayout) error {
+	if doc.Slots == nil {
+		doc.Slots = []Slot{}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
 }
 
 // LoadFrom reads and normalizes a layout snapshot from path.
