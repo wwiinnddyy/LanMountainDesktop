@@ -442,6 +442,27 @@ func registerBuiltInWidgets(reg *WidgetRegistry) {
 	})
 	reg.Register(&WidgetProvider{
 		Spec: WidgetSpec{
+			ID:           "whiteboard",
+			Kind:         grid.StackItemKindWhiteboard,
+			Name:         "自由白板",
+			Category:     WidgetCatProductivity,
+			Summary:      "基于 Myinkgo 引擎的压感手绘白板，支持钢笔、荧光笔、橡皮擦、撤销重做与独立大窗口",
+			Icon:         iconWhiteboard,
+			Proportional: false,
+			Variants: []WidgetVariant{
+				{ColSpan: 4, RowSpan: 2, Label: "自由缩放", Description: "默认 4×2 放入桌面，可任意拖动边角自由拉伸"},
+			},
+		},
+		IsReal: true,
+		Render: func(a *App, c *ui.Context, t tinadecui.Tokens, item grid.StackItem, colSpan, rowSpan int, cardW, cardH float32) {
+			a.renderWhiteboardWidget(c, t, item, colSpan, rowSpan, cardW, cardH)
+		},
+		RenderSettings: func(a *App, c *ui.Context, t tinadecui.Tokens, slotID string, item grid.StackItem) {
+			a.renderWhiteboardSettings(c, t, slotID, item)
+		},
+	})
+	reg.Register(&WidgetProvider{
+		Spec: WidgetSpec{
 			ID:           "placeholder",
 			Kind:         "",
 			Name:         "空白组件位",

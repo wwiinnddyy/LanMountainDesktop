@@ -1802,7 +1802,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 
 				pad := float32(10)
 				if sl, ok := a.State.DisplaySlotIn(isDesktop, id); ok {
-					if sl.ActiveItem().IsAnyMarkdownNote() {
+					if sl.ActiveItem().IsAnyMarkdownNote() || sl.ActiveItem().IsWhiteboard() {
 						pad = 0
 					} else {
 						lay, _, _ := a.layoutFromContext(c)
@@ -1980,7 +1980,7 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 										curItem := cur.ActiveItem()
 										lay, _, _ := a.layoutFromContext(c)
 										sr := lay.SlotRect(cur.Col, cur.Row, cur.ColSpan, cur.RowSpan)
-										pad := WidgetCardPad(sr.W, sr.H, curItem.IsAnyMarkdownNote())
+										pad := WidgetCardPad(sr.W, sr.H, curItem.IsAnyMarkdownNote() || curItem.IsWhiteboard())
 										innerW := max(float32(16), sr.W-pad*2)
 										innerH := max(float32(16), sr.H-pad*2)
 										a.renderWidgetFace(c, t, curItem, cur.ColSpan, cur.RowSpan, innerW, innerH)

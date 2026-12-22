@@ -187,6 +187,9 @@ const StackItemKindMarkdownNote = "markdown_note"
 // StackItemKindMarkdownNoteWide marks the wide Markdown sticky note widget (locked 2:1 ratio).
 const StackItemKindMarkdownNoteWide = "markdown_note_wide"
 
+// StackItemKindWhiteboard marks the free-resize editable ink whiteboard widget (powered by myinkgo).
+const StackItemKindWhiteboard = "whiteboard"
+
 // StackItem represents a single card/widget layered inside a desktop Slot stack.
 // Config stores per-widget user settings (e.g. city, unit, 24-hour mode, visible options)
 // independently from global desktop preferences.
@@ -278,6 +281,11 @@ func (it StackItem) IsAnyClock() bool {
 // IsAnyMarkdownNote reports whether item is any built-in Markdown sticky note style.
 func (it StackItem) IsAnyMarkdownNote() bool {
 	return it.Kind == StackItemKindMarkdownNote || it.Kind == StackItemKindMarkdownNoteWide
+}
+
+// IsWhiteboard reports whether item is the built-in myinkgo whiteboard widget.
+func (it StackItem) IsWhiteboard() bool {
+	return it.Kind == StackItemKindWhiteboard
 }
 
 // Optional hooks populated by the host WidgetRegistry so external/plugin

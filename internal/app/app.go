@@ -68,6 +68,8 @@ type App struct {
 	oobeBoardTpl         grid.TemplateID
 	oobeStartMode        string // "board" (default) or "desktop"
 	oobeArt              *oobeArtState
+	wbEntries            map[string]*whiteboardEntry
+	wbWindows            map[string]*mygo.Window
 	win               *mygo.Window
 	settingsWin       *mygo.Window
 	widgetSettingsWin *mygo.Window
@@ -1023,6 +1025,12 @@ func (a *App) applyWindowAppearance() {
 	if a.oobeWin != nil && !a.oobeWin.IsDestroyed() {
 		a.oobeWin.SetVibrancy(boardVib)
 		a.oobeWin.SetWindowButtonsTheme(src)
+	}
+	for _, wbw := range a.wbWindows {
+		if wbw != nil && !wbw.IsDestroyed() {
+			wbw.SetVibrancy(boardVib)
+			wbw.SetWindowButtonsTheme(src)
+		}
 	}
 	for _, st := range a.pluginWindows {
 		if st.win != nil && !st.win.IsDestroyed() {
