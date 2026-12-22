@@ -984,8 +984,9 @@ func (a *App) CloseBoardMode() {
 // OpenDesktopMode opens the independent fullscreen Desktop Mode window alongside Board Mode.
 func (a *App) OpenDesktopMode() {
 	if a.DesktopOpen() {
-		a.desktopWin.Show()
-		a.desktopWin.Focus()
+		a.restoreAndFocusWindow(a.desktopWin)
+		a.desktopWin.SetFullScreen(true)
+		applyDesktopFullscreenCover(a.desktopWin, true)
 		return
 	}
 	w := mygo.NewWindow(mygo.WindowOptions{
@@ -994,6 +995,7 @@ func (a *App) OpenDesktopMode() {
 		Height:            840,
 		MinWidth:          860,
 		MinHeight:         560,
+		FullScreen:        true,
 		TitleBarStyle:     mygo.TitleBarHidden,
 		HideWindowButtons: true,
 		Vibrancy:          mygo.VibrancyNone,
@@ -1017,12 +1019,23 @@ func (a *App) OpenDesktopMode() {
 		a.rebuildTrayMenu()
 	})
 	w.OnRestore(func() {
+		w.SetFullScreen(true)
 		a.applyTaskbarVisibility()
+		applyDesktopFullscreenCover(w, true)
 		a.rebuildTrayMenu()
+	})
+	w.OnFocus(func() {
+		if !w.IsMinimized() && w.IsFullScreen() {
+			setDesktopFullscreenMark(w.NativeHandle(), true)
+		}
 	})
 	a.applyWindowAppearance()
 	a.applyTaskbarVisibility()
+	w.Show()
+	w.Focus()
+	applyDesktopFullscreenCover(w, true)
 	w.OnClosed(func() {
+		applyDesktopFullscreenCover(w, false)
 		if a.desktopWin == w {
 			a.desktopWin = nil
 		}

@@ -103,6 +103,10 @@ func (a *App) restoreAndFocusWindow(w *mygo.Window) {
 	if w == a.win {
 		a.ensureBoardWindowOnScreen(w)
 	}
+	if w == a.desktopWin {
+		w.SetFullScreen(true)
+		applyDesktopFullscreenCover(w, true)
+	}
 	w.Focus()
 	a.applyTaskbarVisibility()
 	a.rebuildTrayMenu()
