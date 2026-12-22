@@ -12,7 +12,7 @@
     {
       "id": "next_plan",
       "name": "下一件事",
-      "category": "tools",
+      "category": "productivity",
       "summary": "聚焦当下或即将开始的日程，支持实时进度与一键完成/跳过",
       "icon": "clock",
       "proportional": false,
@@ -29,7 +29,7 @@
     {
       "id": "today_timeline",
       "name": "今日时间线",
-      "category": "tools",
+      "category": "productivity",
       "summary": "用 GPU Canvas 2D 绘制全天日程轴与当前时间指针",
       "icon": "activity",
       "proportional": false,
@@ -47,7 +47,7 @@
     {
       "id": "today_board",
       "name": "今日作战板",
-      "category": "tools",
+      "category": "productivity",
       "summary": "可交互的今日任务清单，勾选完成状态自动同步到所有计划组件",
       "icon": "layers",
       "proportional": false,

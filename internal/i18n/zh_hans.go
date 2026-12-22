@@ -182,4 +182,22 @@ var zhHansMessages = map[string]string{
 	"layer.normal":      "常规",
 	"layer.bottom":      "置底",
 	"layer.top":         "置顶",
+
+	// Widget categories
+	"cat.all":              "全部",
+	"cat.all.sub":          "切换尺寸即可实时预览真实效果，一键添加到桌面",
+	"cat.time":             "时间",
+	"cat.time.sub":         "实时时钟、世界时间与极简息屏",
+	"cat.weather":          "天气",
+	"cat.weather.sub":      "实况温度、逐小时与多日预报",
+	"cat.productivity":     "效率",
+	"cat.productivity.sub": "日程计划、专注计数与便签公告",
+	"cat.study":            "学习",
+	"cat.study.sub":        "单词词典、课堂作业与学习辅助",
+	"cat.info":             "资讯",
+	"cat.info.sub":         "热门话题、动态订阅与信息阅读",
+	"cat.media":            "影音",
+	"cat.media.sub":        "校园歌单、音频波形与视听组件",
+	"cat.tools":            "工具",
+	"cat.tools.sub":        "文件传输、通用占位与实用工具",
 }

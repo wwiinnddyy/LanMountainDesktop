@@ -33,6 +33,7 @@ type App struct {
 	pluginTextSigs       map[string]*ui.Signal[string]
 	pluginSubTab         string // ""/"installed" or "market"
 	pluginMarketFilter   string // ""/"all", "js", "wasm"
+	pluginMarketCategory string // ""/"all" or WidgetCat*
 	pluginMarketQuerySig *ui.Signal[string]
 	pluginMarketIndex    *plugin.MarketIndex
 	pluginMarketLoading  bool

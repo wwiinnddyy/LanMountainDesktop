@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
@@ -34,18 +35,61 @@ func (p WidgetDragPayload) transferData() transfer.Data {
 
 // Supplemental icons built with tinadecui.ParseIcon (24×24 monochrome stroke).
 var (
-	iconClock = tinadecui.ParseIcon(`<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`)
-	iconGlobe = tinadecui.ParseIcon(`<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>`)
-	iconDial  = tinadecui.ParseIcon(`<circle cx="12" cy="12" r="10"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><polyline points="12 7 12 12 15.5 14"/>`)
+	iconClock        = tinadecui.ParseIcon(`<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`)
+	iconGlobe        = tinadecui.ParseIcon(`<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>`)
+	iconDial         = tinadecui.ParseIcon(`<circle cx="12" cy="12" r="10"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><polyline points="12 7 12 12 15.5 14"/>`)
+	iconProductivity = tinadecui.ParseIcon(`<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/>`)
+	iconStudy        = tinadecui.ParseIcon(`<path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/>`)
+	iconNews         = tinadecui.ParseIcon(`<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/>`)
+	iconMedia        = tinadecui.ParseIcon(`<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>`)
 )
 
-// Widget categories shown inside the Widget Library & 2D bottom drawer.
+// Widget categories shown inside the Widget Library, 2D bottom drawer, and Plugin Market.
 const (
-	WidgetCatAll     = "all"
-	WidgetCatTime    = "time"
-	WidgetCatWeather = "weather"
-	WidgetCatTools   = "tools"
+	WidgetCatAll          = "all"
+	WidgetCatTime         = "time"
+	WidgetCatWeather      = "weather"
+	WidgetCatProductivity = "productivity"
+	WidgetCatStudy        = "study"
+	WidgetCatInfo         = "info"
+	WidgetCatMedia        = "media"
+	WidgetCatTools        = "tools"
 )
+
+// WidgetCategoryMeta describes display ordering, localization keys, and icon
+// for each widget category across the Widget Library, Drawer, and Plugin UI.
+type WidgetCategoryMeta struct {
+	ID          string
+	LabelKey    string
+	SubtitleKey string
+	Icon        *ui.SVG
+}
+
+func widgetCategories() []WidgetCategoryMeta {
+	return []WidgetCategoryMeta{
+		{ID: WidgetCatTime, LabelKey: "cat.time", SubtitleKey: "cat.time.sub", Icon: iconClock},
+		{ID: WidgetCatWeather, LabelKey: "cat.weather", SubtitleKey: "cat.weather.sub", Icon: iconPartly},
+		{ID: WidgetCatProductivity, LabelKey: "cat.productivity", SubtitleKey: "cat.productivity.sub", Icon: iconProductivity},
+		{ID: WidgetCatStudy, LabelKey: "cat.study", SubtitleKey: "cat.study.sub", Icon: iconStudy},
+		{ID: WidgetCatInfo, LabelKey: "cat.info", SubtitleKey: "cat.info.sub", Icon: iconNews},
+		{ID: WidgetCatMedia, LabelKey: "cat.media", SubtitleKey: "cat.media.sub", Icon: iconMedia},
+		{ID: WidgetCatTools, LabelKey: "cat.tools", SubtitleKey: "cat.tools.sub", Icon: tinadecui.IconLayers},
+	}
+}
+
+func widgetCategoryMeta(cat string) WidgetCategoryMeta {
+	norm := normalizePluginCategory(cat)
+	for _, m := range widgetCategories() {
+		if m.ID == norm {
+			return m
+		}
+	}
+	return WidgetCategoryMeta{ID: WidgetCatTools, LabelKey: "cat.tools", SubtitleKey: "cat.tools.sub", Icon: tinadecui.IconLayers}
+}
+
+func widgetCategoryLabel(cat string) string {
+	return i18n.T(widgetCategoryMeta(cat).LabelKey)
+}
 
 // WidgetVariant describes a supported grid span option for a desktop widget.
 type WidgetVariant struct {

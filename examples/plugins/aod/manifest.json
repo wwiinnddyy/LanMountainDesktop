@@ -11,7 +11,7 @@
     {
       "id": "ambient_clock",
       "name": "极简时刻",
-      "category": "clocks",
+      "category": "time",
       "summary": "大字时间、今日时间进度条与自定义座右铭，支持打开独立大屏窗口",
       "icon": "clock",
       "proportional": false,

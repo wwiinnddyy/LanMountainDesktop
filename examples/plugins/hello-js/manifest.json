@@ -12,7 +12,7 @@
     {
       "id": "focus_counter",
       "name": "专注计数",
-      "category": "tools",
+      "category": "productivity",
       "summary": "记录每日专注次数，支持自定义目标与主题色",
       "icon": "sparkles",
       "proportional": false,

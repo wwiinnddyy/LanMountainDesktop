@@ -12,7 +12,7 @@
     {
       "id": "pulse_meter",
       "name": "声波脉冲",
-      "category": "tools",
+      "category": "media",
       "summary": "使用 Wasm 高速计算并输出 GPU 2D 矢量柱状波形",
       "icon": "activity",
       "proportional": false,

@@ -11,7 +11,7 @@
     {
       "id": "daily_word",
       "name": "每日一词",
-      "category": "tools",
+      "category": "study",
       "summary": "展示每日精选单词、音标与释义，点击可切换或打开查词窗口",
       "icon": "sparkles",
       "proportional": false,
@@ -26,7 +26,7 @@
     {
       "id": "word_lookup",
       "name": "单词速查",
-      "category": "tools",
+      "category": "study",
       "summary": "展示最近查询的词条与完整释义，一键打开独立查词窗口",
       "icon": "search",
       "proportional": false,

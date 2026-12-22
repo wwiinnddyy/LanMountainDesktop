@@ -93,13 +93,65 @@ func (a *App) registerPluginWidgets() {
 
 func normalizePluginCategory(cat string) string {
 	switch strings.ToLower(strings.TrimSpace(cat)) {
-	case WidgetCatTime:
+	case WidgetCatTime, "clock", "clocks", "calendar", "date":
 		return WidgetCatTime
-	case WidgetCatWeather:
+	case WidgetCatWeather, "climate":
 		return WidgetCatWeather
+	case WidgetCatProductivity, "schedule", "todo", "plan", "note", "notes", "work", "focus":
+		return WidgetCatProductivity
+	case WidgetCatStudy, "education", "edu", "learning", "school", "campus", "dictionary", "word", "homework":
+		return WidgetCatStudy
+	case WidgetCatInfo, "news", "feed", "rss", "reading", "read", "hot":
+		return WidgetCatInfo
+	case WidgetCatMedia, "music", "audio", "radio", "video", "entertainment", "player":
+		return WidgetCatMedia
+	case WidgetCatTools, "tool", "utility", "utilities", "file", "files", "comm", "social", "system", "":
+		return WidgetCatTools
 	default:
 		return WidgetCatTools
 	}
+}
+
+func uniquePluginCategoryIDs(categories []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, raw := range categories {
+		id := normalizePluginCategory(raw)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
+func pluginManifestCategories(widgets []plugin.WidgetDef) []string {
+	raw := make([]string, 0, len(widgets))
+	for _, wd := range widgets {
+		raw = append(raw, wd.Category)
+	}
+	return uniquePluginCategoryIDs(raw)
+}
+
+func marketEntryCategories(widgets []plugin.MarketWidget) []string {
+	raw := make([]string, 0, len(widgets))
+	for _, wd := range widgets {
+		raw = append(raw, wd.Category)
+	}
+	return uniquePluginCategoryIDs(raw)
+}
+
+func marketEntryMatchesCategory(widgets []plugin.MarketWidget, cat string) bool {
+	if cat == "" || cat == WidgetCatAll {
+		return true
+	}
+	for _, wd := range widgets {
+		if normalizePluginCategory(wd.Category) == cat {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) findSlotIDByItemID(itemID string) string {
@@ -689,6 +741,18 @@ func resolvePluginIcon(name string) *ui.SVG {
 		return tinadecui.IconTerminal
 	case "refresh":
 		return tinadecui.IconRefresh
+	case "folder":
+		return tinadecui.IconFolder
+	case "search":
+		return tinadecui.IconSearch
+	case "book", "study":
+		return iconStudy
+	case "music", "media":
+		return iconMedia
+	case "news", "newspaper", "info":
+		return iconNews
+	case "calendar", "schedule", "productivity":
+		return iconProductivity
 	default:
 		return tinadecui.IconPackage
 	}
@@ -1207,6 +1271,9 @@ func (a *App) renderPluginsSettingsPage(c *ui.Context) {
 									))
 								}
 								tinadecui.Badge(c, rtBadge, rtTone)
+								for _, cid := range pluginManifestCategories(p.Manifest.Widgets) {
+									tinadecui.Badge(c, widgetCategoryLabel(cid), tinadecui.ToneNeutral)
+								}
 							})
 							desc := p.Manifest.Description
 							if desc == "" && p.Manifest.Author != "" {
@@ -1301,8 +1368,12 @@ func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, insta
 	if filter == "" {
 		filter = "all"
 	}
+	catFilter := a.pluginMarketCategory
+	if catFilter == "" {
+		catFilter = WidgetCatAll
+	}
 
-	// Search & runtime filter bar card.
+	// Search, runtime filter & category filter bar card.
 	renderIconSection(c, tinadecui.IconStore, i18n.T("plugins.market.title"), i18n.T("plugins.market.sub"), nil, func() {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
 			ui.Box().Style(s.Of(s.Grow(1), s.MinWidth(0))).Children(func() {
@@ -1323,6 +1394,22 @@ func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, insta
 					})
 				}
 			})
+		})
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center))).Children(func() {
+			tinadecui.TagPill(c, i18n.T("cat.all"), catFilter == WidgetCatAll, func() {
+				a.pluginMarketCategory = WidgetCatAll
+				a.bumpSettings()
+			})
+			for _, meta := range widgetCategories() {
+				m := meta
+				if m.ID == WidgetCatWeather {
+					continue
+				}
+				tinadecui.TagPill(c, i18n.T(m.LabelKey), catFilter == m.ID, func() {
+					a.pluginMarketCategory = m.ID
+					a.bumpSettings()
+				})
+			}
 		})
 	})
 
@@ -1374,6 +1461,9 @@ func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, insta
 			if filter != "all" && strings.ToLower(entry.Runtime) != filter {
 				continue
 			}
+			if !marketEntryMatchesCategory(entry.Widgets, catFilter) {
+				continue
+			}
 			if q != "" {
 				hay := strings.ToLower(entry.Name + " " + entry.Description + " " + entry.Author + " " + entry.ID + " " + strings.Join(entry.Tags, " "))
 				if !strings.Contains(hay, q) {
@@ -1412,6 +1502,9 @@ func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, insta
 								))
 								ui.Text("v"+entry.Version).Style(s.Of(s.FontSize(t.Type.Meta), s.TextColor(t.TextMuted)))
 								tinadecui.Badge(c, strings.ToUpper(entry.Runtime), rtTone)
+								for _, cid := range marketEntryCategories(entry.Widgets) {
+									tinadecui.Badge(c, widgetCategoryLabel(cid), tinadecui.ToneNeutral)
+								}
 								ui.Text(formatMarketSize(entry.SizeBytes)).Style(s.Of(s.FontSize(11), s.TextColor(t.TextMuted)))
 							})
 							desc := entry.Description

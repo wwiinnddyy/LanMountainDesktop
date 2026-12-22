@@ -423,7 +423,7 @@ func registerBuiltInWidgets(reg *WidgetRegistry) {
 			ID:           "markdown_note",
 			Kind:         grid.StackItemKindMarkdownNote,
 			Name:         "Markdown 便签",
-			Category:     WidgetCatTools,
+			Category:     WidgetCatProductivity,
 			Summary:      "公告板与便签，点击编辑按钮即可原地写字与排版，支持自由调整任意宽高比例",
 			Icon:         iconNote,
 			Proportional: false,

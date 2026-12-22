@@ -11,7 +11,7 @@
     {
       "id": "voicehub_playlist",
       "name": "声动校园歌单",
-      "category": "info",
+      "category": "media",
       "summary": "显示校园广播公开歌单、歌手与点歌人，点击可查看歌曲详情",
       "icon": "sparkles",
       "proportional": false,

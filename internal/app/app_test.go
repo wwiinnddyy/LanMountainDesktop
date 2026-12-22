@@ -2107,8 +2107,8 @@ func TestMarkdownNoteParserToggleAndEditor(t *testing.T) {
 
 	// 4. Single unified free-resize Markdown note widget (no duplicate wide template, no ratio lock).
 	spec, found := WidgetSpecByKind(grid.StackItemKindMarkdownNote)
-	if !found || spec.Proportional || spec.Category != WidgetCatTools {
-		t.Fatalf("expected free-resize Markdown note spec, got %+v", spec)
+	if !found || spec.Proportional || spec.Category != WidgetCatProductivity {
+		t.Fatalf("expected free-resize Markdown note spec in productivity category, got %+v", spec)
 	}
 	if len(spec.Variants) != 1 {
 		t.Fatalf("expected single starter variant with no ratio templates, got %+v", spec.Variants)

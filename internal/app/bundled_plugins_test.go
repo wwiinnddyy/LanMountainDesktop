@@ -362,3 +362,113 @@ func hasWebViewURL(n plugin.Node, want string) bool {
 	}
 	return false
 }
+
+func TestWidgetCategoriesDistributionAndViews(t *testing.T) {
+	// Verify natural category aliases normalize cleanly instead of collapsing to tools.
+	cases := map[string]string{
+		"clocks":     WidgetCatTime,
+		"clock":      WidgetCatTime,
+		"weather":    WidgetCatWeather,
+		"schedule":   WidgetCatProductivity,
+		"todo":       WidgetCatProductivity,
+		"notes":      WidgetCatProductivity,
+		"education":  WidgetCatStudy,
+		"dictionary": WidgetCatStudy,
+		"news":       WidgetCatInfo,
+		"hot":        WidgetCatInfo,
+		"music":      WidgetCatMedia,
+		"radio":      WidgetCatMedia,
+		"tools":      WidgetCatTools,
+		"utility":    WidgetCatTools,
+	}
+	for raw, want := range cases {
+		if got := normalizePluginCategory(raw); got != want {
+			t.Fatalf("normalizePluginCategory(%q) = %q, want %q", raw, got, want)
+		}
+	}
+
+	// Load every bundled example plugin manifest and verify widgets span all 7 categories.
+	dirs := []string{"aod", "classworks", "filehelper", "hello-js", "hot", "pulse-wasm", "schedule", "voicehub", "word"}
+	a := New()
+	a.Widgets = NewWidgetRegistry()
+	registerBuiltInWidgets(a.Widgets)
+
+	plugRoot := t.TempDir()
+	mgr := plugin.NewManager(plugRoot, nil)
+	mgr.RegisterRuntime(plugin.RuntimeJS, plugin.NewJSRuntime)
+	mgr.RegisterRuntime(plugin.RuntimeWasm, plugin.NewWasmRuntime)
+	for _, d := range dirs {
+		src := filepath.Join("..", "..", "examples", "plugins", d)
+		if _, err := mgr.InstallFromDir(src); err != nil {
+			t.Fatalf("InstallFromDir(%s) failed: %v", d, err)
+		}
+	}
+	if err := mgr.Scan(); err != nil {
+		t.Fatalf("Scan failed: %v", err)
+	}
+	defer mgr.CloseAll()
+	a.Plugins = mgr
+	a.registerPluginWidgets()
+
+	counts := map[string]int{}
+	for _, spec := range a.Widgets.List() {
+		counts[spec.Category]++
+	}
+	wantCats := []string{
+		WidgetCatTime,
+		WidgetCatWeather,
+		WidgetCatProductivity,
+		WidgetCatStudy,
+		WidgetCatInfo,
+		WidgetCatMedia,
+		WidgetCatTools,
+	}
+	for _, cid := range wantCats {
+		if counts[cid] == 0 {
+			t.Fatalf("expected non-empty category %q, got counts=%v", cid, counts)
+		}
+	}
+	if counts[WidgetCatTools] >= 4 {
+		t.Fatalf("too many widgets piled into tools category: counts=%v", counts)
+	}
+
+	// Render standalone Widget Library and confirm all category tabs appear.
+	libTT := ui.NewTester(a.WidgetLibraryView, 760, 620)
+	libTT.Frame()
+	for _, want := range []string{"全部", "时间", "天气", "效率", "学习", "资讯", "影音", "工具"} {
+		if !libTT.HasText(want) {
+			t.Fatalf("expected category %q in WidgetLibraryView, texts=%v", want, libTT.Texts())
+		}
+	}
+
+	// Render Desktop Mode with Widget Drawer open and confirm category pills appear.
+	a.State.EditMode = true
+	a.State.WidgetDrawerOpen = true
+	a.State.WidgetDrawerClosing = false
+	a.widgetDrawerExpandedSig.Set(true)
+	a.syncAll()
+	drTT := ui.NewTester(a.DesktopView, 1280, 760)
+	drTT.Frame()
+	for _, want := range []string{"时间", "天气", "效率", "学习", "资讯", "影音", "工具"} {
+		if !drTT.HasText(want) {
+			t.Fatalf("expected category %q in WidgetDrawer, texts=%v", want, drTT.Texts())
+		}
+	}
+
+	if os.Getenv("LAN_RENDER_CAT_PREVIEW") == "1" {
+		outDir := `C:\Users\lincu\.gemini\antigravity\brain\298ed353-0987-43fe-83b1-27822d058eb0\scratch`
+		_ = os.MkdirAll(outDir, 0o755)
+		savePNG := func(name string, tt *ui.Tester) {
+			f, err := os.Create(filepath.Join(outDir, name))
+			if err != nil {
+				t.Fatalf("create %s: %v", name, err)
+			}
+			defer f.Close()
+			if err := png.Encode(f, tt.Image()); err != nil {
+				t.Fatalf("encode %s: %v", name, err)
+			}
+		}
+		savePNG("widget_library_cats.png", libTT)
+		savePNG("widget_drawer_cats.png", drTT)
+	}
+}

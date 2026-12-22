@@ -11,7 +11,7 @@
     {
       "id": "homework_board",
       "name": "班级作业",
-      "category": "info",
+      "category": "study",
       "summary": "同步每日科目作业，支持应用内 WebView 登录、勾选完成与新建/编辑作业回写",
       "icon": "layers",
       "proportional": false,

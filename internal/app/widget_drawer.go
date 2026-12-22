@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -267,7 +268,34 @@ func (a *App) renderWidgetDrawer(c *ui.Context, isDesktop bool) {
 									))
 								})
 
-							// Header: title + category pills + hint + close button.
+							// Pre-group registered widgets into visible non-empty category sections
+							// so top category pills and scroll offsets always stay 1:1 aligned.
+							type drawerCatSection struct {
+								id    string
+								label string
+								icon  *ui.SVG
+								specs []WidgetSpec
+							}
+							allSpecs := a.widgetRegistry().List()
+							catMetas := widgetCategories()
+							var sections []drawerCatSection
+							for _, m := range catMetas {
+								sec := drawerCatSection{
+									id:    m.ID,
+									label: i18n.T(m.LabelKey),
+									icon:  m.Icon,
+								}
+								for _, sp := range allSpecs {
+									if normalizePluginCategory(sp.Category) == m.ID {
+										sec.specs = append(sec.specs, sp)
+									}
+								}
+								if len(sec.specs) > 0 {
+									sections = append(sections, sec)
+								}
+							}
+
+							// Header: title + scrollable category pills + hint + close button.
 							ui.Row().
 								Style(s.Of(
 									s.Width(s.Fill),
@@ -277,38 +305,32 @@ func (a *App) renderWidgetDrawer(c *ui.Context, isDesktop bool) {
 								)).
 								Children(func() {
 									ui.Row().
-										Style(s.Of(s.Align(s.Center), s.Gap(tinadecui.Space(2)+2), s.MinWidth(0))).
+										Style(s.Of(s.Align(s.Center), s.Gap(tinadecui.Space(2)+2), s.Grow(1), s.MinWidth(0))).
 										Children(func() {
-											ui.Icon(tinadecui.IconSparkles).Style(s.Of(s.Size(16), s.TextColor(t.TextPrimary)))
-											ui.Text("组件库").Style(s.Of(
-												s.FontSize(t.Type.Section),
-												s.FontWeight(s.Semibold),
-												s.TextColor(t.TextPrimary),
-												s.SingleLine(true),
-											))
+											ui.Row().Style(s.Of(s.Align(s.Center), s.Gap(6), s.NoShrink(true))).Children(func() {
+												ui.Icon(tinadecui.IconSparkles).Style(s.Of(s.Size(16), s.TextColor(t.TextPrimary)))
+												ui.Text(i18n.T("dock.widgets")).Style(s.Of(
+													s.FontSize(t.Type.Section),
+													s.FontWeight(s.Semibold),
+													s.TextColor(t.TextPrimary),
+													s.SingleLine(true),
+												))
+											})
 											ui.DynamicOn(func() string {
 												_ = a.widgetDrawerSig.Get()
 												return a.State.WidgetDrawerCat
 											}, func(cat string) {
-												if cat == "" || cat == WidgetCatAll {
-													cat = WidgetCatTime
+												if (cat == "" || cat == WidgetCatAll) && len(sections) > 0 {
+													cat = sections[0].id
 												}
-												cats := []struct {
-													id    string
-													label string
-													idx   int
-												}{
-													{WidgetCatTime, "时间", 0},
-													{WidgetCatWeather, "天气", 1},
-													{WidgetCatTools, "工具", 2},
-												}
-												ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
-													for _, ct := range cats {
-														opt := ct
+												ui.Row().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center), s.Overflow(s.ScrollX))).Children(func() {
+													for idx, sec := range sections {
+														opt := sec
+														scrollIdx := idx
 														tinadecui.TagPill(c, opt.label, cat == opt.id, func() {
 															a.State.WidgetDrawerCat = opt.id
 															if a.drawerScroll != nil {
-																a.drawerScroll.ScrollTo(0, float32(opt.idx)*306, drawerSheetTransition.Animation)
+																a.drawerScroll.ScrollTo(0, float32(scrollIdx)*306, drawerSheetTransition.Animation)
 															}
 															a.bumpWidgetDrawer()
 														})
@@ -355,16 +377,20 @@ func (a *App) renderWidgetDrawer(c *ui.Context, isDesktop bool) {
 						specs []WidgetSpec
 					}
 					allSpecs := a.widgetRegistry().List()
-					sections := []drawerCatSection{
-						{id: WidgetCatTime, label: "时间", icon: iconClock},
-						{id: WidgetCatWeather, label: "天气", icon: iconPartly},
-						{id: WidgetCatTools, label: "工具", icon: tinadecui.IconLayers},
-					}
-					for _, sp := range allSpecs {
-						for i := range sections {
-							if sections[i].id == sp.Category {
-								sections[i].specs = append(sections[i].specs, sp)
+					var sections []drawerCatSection
+					for _, m := range widgetCategories() {
+						sec := drawerCatSection{
+							id:    m.ID,
+							label: i18n.T(m.LabelKey),
+							icon:  m.Icon,
+						}
+						for _, sp := range allSpecs {
+							if normalizePluginCategory(sp.Category) == m.ID {
+								sec.specs = append(sec.specs, sp)
 							}
+						}
+						if len(sec.specs) > 0 {
+							sections = append(sections, sec)
 						}
 					}
 

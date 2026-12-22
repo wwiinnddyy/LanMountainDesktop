@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
 	"github.com/LanMountain/LanMountainDesktop/resources"
 	tinadecui "github.com/Tinadec/TinadecUI/mygo"
 	"github.com/egoist/mygo"
@@ -62,14 +63,15 @@ func (a *App) WidgetLibraryView() {
 		tinadecui.Shell(c, tinadecui.ShellProps{
 			Translucent: vibrant,
 			Rail: func() {
+				items := make([]tinadecui.NavRailItem, 0, len(widgetCategories())+1)
+				items = append(items, tinadecui.NavRailItem{ID: WidgetCatAll, Label: i18n.T("cat.all"), Icon: tinadecui.IconGrid})
+				for _, m := range widgetCategories() {
+					items = append(items, tinadecui.NavRailItem{ID: m.ID, Label: i18n.T(m.LabelKey), Icon: m.Icon})
+				}
 				tinadecui.NavRail(c, tinadecui.NavRailProps{
 					BrandImage:   resources.BrandSVGStyle(a.State.LogoStyle),
 					BrandTooltip: appTitle,
-					Items: []tinadecui.NavRailItem{
-						{ID: WidgetCatAll, Label: "全部", Icon: tinadecui.IconGrid},
-						{ID: WidgetCatTime, Label: "时间", Icon: iconClock},
-						{ID: WidgetCatTools, Label: "工具", Icon: tinadecui.IconLayers},
-					},
+					Items:        items,
 					ActiveIDFn: a.widgetLibCatSig.Get,
 					OnSelect: func(id string) {
 						a.widgetLibCatSig.Set(id)
@@ -105,12 +107,12 @@ func (a *App) WidgetLibraryView() {
 func (a *App) renderWidgetLibraryMain(c *ui.Context) {
 	t := tinadecui.CurrentTokens(c)
 	cat := a.widgetLibCatSig.Get()
-	title, subtitle, secIcon := "组件库 · 全部", "切换尺寸即可实时预览真实效果，一键添加到桌面", tinadecui.IconGrid
-	switch cat {
-	case WidgetCatTime:
-		title, subtitle, secIcon = "组件库 · 时间", "实时同步系统时间的桌面数字时钟组件", iconClock
-	case WidgetCatTools:
-		title, subtitle, secIcon = "组件库 · 工具", "桌面编排与通用占位组件", tinadecui.IconLayers
+	title, subtitle, secIcon := "组件库 · "+i18n.T("cat.all"), i18n.T("cat.all.sub"), tinadecui.IconGrid
+	if cat != "" && cat != WidgetCatAll {
+		meta := widgetCategoryMeta(cat)
+		title = "组件库 · " + i18n.T(meta.LabelKey)
+		subtitle = i18n.T(meta.SubtitleKey)
+		secIcon = meta.Icon
 	}
 
 	ui.Column().
