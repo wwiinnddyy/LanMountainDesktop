@@ -255,3 +255,94 @@ func TestVoiceHubAndClassworksEndToEnd(t *testing.T) {
 		t.Fatalf("classworks save_hw failed: res=%+v saved=%q err=%v", saveRes, savedBoard, err)
 	}
 }
+
+func TestFileHelperWebViewPluginEndToEnd(t *testing.T) {
+	plugRoot := t.TempDir()
+	var reloadedTarget string
+	var openedDownloads bool
+
+	mgr := plugin.NewManager(plugRoot, nil)
+	mgr.RegisterRuntime(plugin.RuntimeJS, plugin.NewJSRuntime)
+	mgr.SetHostHooks(plugin.HostHooks{
+		ReloadWebView: func(_, target string) { reloadedTarget = target },
+		OpenDownloads: func() { openedDownloads = true },
+	})
+	if _, err := mgr.InstallFromDir(filepath.Join("..", "..", "examples", "plugins", "filehelper")); err != nil {
+		t.Fatalf("InstallFromDir(filehelper) failed: %v", err)
+	}
+	if err := mgr.Scan(); err != nil {
+		t.Fatalf("Scan failed: %v", err)
+	}
+	defer mgr.CloseAll()
+
+	p := mgr.Plugins()[0]
+	if p.Runtime == nil {
+		t.Fatalf("filehelper failed to load: %s", p.LoadErr)
+	}
+
+	// Widget returns unmodified WeChat FileHelper webview node.
+	node, err := p.Runtime.Render(plugin.RenderContext{
+		PluginID: p.Manifest.ID, WidgetID: "filehelper_web", Width: 420, Height: 420,
+	})
+	if err != nil {
+		t.Fatalf("render filehelper_web failed: %v", err)
+	}
+	if !hasWebViewURL(node, "https://filehelper.weixin.qq.com/") {
+		t.Fatalf("expected webview node targeting https://filehelper.weixin.qq.com/, got: %+v", node)
+	}
+
+	// Actions trigger reloadWebView, openDownloads, and openWindow (900x680 popout).
+	if _, err := p.Runtime.HandleAction(plugin.ActionEvent{WidgetID: "filehelper_web", Action: "reload_web", Payload: "filehelper_web"}); err != nil {
+		t.Fatalf("reload_web failed: %v", err)
+	}
+	if reloadedTarget != "filehelper_web" {
+		t.Fatalf("expected reloadedTarget=filehelper_web, got %q", reloadedTarget)
+	}
+	if _, err := p.Runtime.HandleAction(plugin.ActionEvent{WidgetID: "filehelper_web", Action: "open_downloads"}); err != nil {
+		t.Fatalf("open_downloads failed: %v", err)
+	}
+	if !openedDownloads {
+		t.Fatal("expected openDownloads hook invoked")
+	}
+	openRes, err := p.Runtime.HandleAction(plugin.ActionEvent{WidgetID: "filehelper_web", Action: "open_large"})
+	if err != nil || openRes.OpenWindow == nil || openRes.OpenWindow.ID != "filehelper_large" || openRes.OpenWindow.Width != 900 {
+		t.Fatalf("expected 900x680 openWindow request, got: %+v err=%v", openRes, err)
+	}
+
+	// Standalone window also embeds the exact same unmodified URL.
+	winNode, err := p.Runtime.(plugin.WindowRuntime).RenderWindow(plugin.WindowContext{
+		PluginID: p.Manifest.ID, WindowID: "filehelper_large", Width: 900, Height: 680,
+	})
+	if err != nil || !hasWebViewURL(winNode, "https://filehelper.weixin.qq.com/") {
+		t.Fatalf("expected webview node inside standalone window, err=%v", err)
+	}
+
+	// Headless UI render degrades gracefully with browser open button when no OS window exists.
+	a := New()
+	a.Plugins = mgr
+	a.registerPluginWidgets()
+	a.State.Slots = nil
+	a.State.Grid.Density = 6
+	a.State.SetCanvasSize(1280, 680)
+	if _, ok := a.State.AddWidgetSlotIn(true, plugin.WidgetKind(p.Manifest.ID, "filehelper_web"), "文件传输助手", 4, 4); !ok {
+		t.Fatal("failed to place filehelper_web")
+	}
+	a.syncAll()
+	tt := ui.NewTester(a.DesktopView, 1280, 760)
+	tt.Frame()
+	if !tt.HasText("文件传输助手") || !tt.HasText("放大窗口") || !tt.HasText("下载目录") {
+		t.Fatalf("expected filehelper toolbar controls on DesktopView, texts=%v", tt.Texts())
+	}
+}
+
+func hasWebViewURL(n plugin.Node, want string) bool {
+	if strings.EqualFold(n.Type, "webview") && n.URL == want {
+		return true
+	}
+	for _, ch := range n.Children {
+		if hasWebViewURL(ch, want) {
+			return true
+		}
+	}
+	return false
+}

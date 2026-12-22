@@ -488,6 +488,8 @@ func (a *App) renderPluginNodeWithWin(c *ui.Context, t tinadecui.Tokens, slotID,
 			s.FontSize(fs),
 			s.TextColor(fg),
 		))
+	case "webview":
+		a.renderPluginWebViewNode(c, t, slotID, widgetID, p, winState, n)
 	case "canvas":
 		cmds := n.Draw
 		attrs := applyPluginBoxStyle(t, st, false)

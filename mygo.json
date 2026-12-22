@@ -14,7 +14,7 @@
     "icon": "resources/icon.ico"
   },
   "linux": {
-    "webview": false,
+    "webview": true,
     "categories": ["Utility"]
   }
 }

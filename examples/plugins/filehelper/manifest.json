@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 1,
+  "id": "com.lanmountain.filehelper",
+  "name": "微信文件传输助手",
+  "version": "1.0.0",
+  "author": "阑山桌面",
+  "description": "在桌面组件与独立窗口中原样内嵌微信网页版文件传输助手，支持扫码登录、持久会话与真实文件下载。",
+  "runtime": "js",
+  "entry": "main.js",
+  "widgets": [
+    {
+      "id": "filehelper_web",
+      "name": "文件传输助手",
+      "category": "tools",
+      "summary": "内嵌原版微信文件传输助手网页，扫码即用，支持真实文件下载与独立大窗口",
+      "icon": "folder",
+      "proportional": false,
+      "variants": [
+        { "colSpan": 4, "rowSpan": 4, "label": "4×4", "description": "桌面内嵌网页版文件传输助手" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "卡片标题", "type": "text", "default": "文件传输助手" }
+      ]
+    }
+  ]
+}

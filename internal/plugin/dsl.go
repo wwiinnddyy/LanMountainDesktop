@@ -3,9 +3,10 @@ package plugin
 // Node mirrors mygo/ui declarative layout primitives so JS and Wasm plugins
 // share one identical, theme-aware, natively rendered widget tree protocol.
 type Node struct {
-	Type        string    `json:"type"`                  // "row", "column", "box", "text", "icon", "progress", "button", "checkbox", "input", "divider", "spacer", "canvas"
+	Type        string    `json:"type"`                  // "row", "column", "box", "text", "icon", "progress", "button", "checkbox", "input", "webview", "divider", "spacer", "canvas"
 	Text        string    `json:"text,omitempty"`        // text content, input value, or button/checkbox label
 	Placeholder string    `json:"placeholder,omitempty"` // hint text for "input" nodes
+	URL         string    `json:"url,omitempty"`         // target http/https URL for "webview" nodes
 	Icon        string    `json:"icon,omitempty"`        // semantic icon token (e.g. "clock", "sun", "sparkles", "layers", "check")
 	Value       float64   `json:"value,omitempty"`       // 0..1 progress value
 	Checked     bool      `json:"checked,omitempty"`     // checkbox state
@@ -131,6 +132,8 @@ type HostHooks struct {
 	OpenWindow     func(pluginID string, req WindowRequest)
 	CloseWindow    func(pluginID, windowID string)
 	OpenURL        func(url string)
+	OpenDownloads  func()
+	ReloadWebView  func(pluginID, target string)
 	RefreshWidgets func(pluginID string)
 }
 

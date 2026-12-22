@@ -39,6 +39,8 @@ type App struct {
 	pluginMarketErr      string
 	pluginInstallingID   string
 	pluginWindows        map[string]*pluginWindowState
+	pluginWebViews       map[string]*pluginWebViewEntry
+	pluginSessions       map[string]*mygo.Session
 	updateChecking       bool
 	updateInstalling     bool
 	updateReady          bool

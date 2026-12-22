@@ -124,6 +124,24 @@ func NewJSRuntime(p *LoadedPlugin) (Runtime, error) {
 		hooks.OpenURL(u)
 		return true
 	})
+	_ = host.Set("openDownloads", func() bool {
+		if hooks.OpenDownloads == nil {
+			return false
+		}
+		hooks.OpenDownloads()
+		return true
+	})
+	_ = host.Set("reloadWebView", func(target ...string) bool {
+		if hooks.ReloadWebView == nil {
+			return false
+		}
+		t := ""
+		if len(target) > 0 {
+			t = strings.TrimSpace(target[0])
+		}
+		hooks.ReloadWebView(p.Manifest.ID, t)
+		return true
+	})
 	doHTTP := func(method, rawURL string, headers map[string]string, bodyStr string) map[string]any {
 		u := strings.TrimSpace(rawURL)
 		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {

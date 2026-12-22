@@ -54,6 +54,15 @@ func (a *App) pluginHostHooks() plugin.HostHooks {
 		OpenURL: func(rawURL string) {
 			go func() { _ = mygo.Shell.OpenExternal(rawURL) }()
 		},
+		OpenDownloads: func() {
+			openUserDownloadsDir()
+		},
+		ReloadWebView: func(pluginID, target string) {
+			mygo.RunOnMain(func() {
+				defer func() { _ = recover() }()
+				a.reloadPluginWebViews(pluginID, target)
+			})
+		},
 		RefreshWidgets: func(pluginID string) {
 			mygo.RunOnMain(func() {
 				defer func() { _ = recover() }()
@@ -159,6 +168,7 @@ func (a *App) openPluginWindow(p *plugin.LoadedPlugin, req plugin.WindowRequest)
 	win.SetWindowButtonsTheme(src)
 	win.SetAlwaysOnTop(auxTop)
 	win.OnClosed(func() {
+		a.destroyPluginWebViewsForWindow(win)
 		if st.win == win {
 			st.win = nil
 		}
