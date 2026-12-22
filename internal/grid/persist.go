@@ -102,6 +102,10 @@ type Snapshot struct {
 	ReceivePrereleases bool             `json:"receivePrereleases,omitempty"`
 	Language           string           `json:"language,omitempty"` // "auto", "zh-Hans", "zh-Hant", "en", "ja"
 	OOBECompleted      bool             `json:"oobeCompleted,omitempty"`
+	AutoStart          bool             `json:"autoStart,omitempty"`
+	AutoStartMode      string           `json:"autoStartMode,omitempty"` // "board" or "desktop"
+	HideTaskbarIcon    bool             `json:"hideTaskbarIcon,omitempty"`
+	CloseToMinimize    bool             `json:"closeToMinimize,omitempty"`
 }
 
 // DefaultLayoutPath returns the OS-appropriate config file path for 阑山桌面.

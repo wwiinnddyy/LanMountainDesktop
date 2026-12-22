@@ -70,6 +70,8 @@ type App struct {
 	oobeArt              *oobeArtState
 	wbEntries            map[string]*whiteboardEntry
 	wbWindows            map[string]*mygo.Window
+	tray                 *mygo.Tray
+	quitting             bool
 	win               *mygo.Window
 	settingsWin       *mygo.Window
 	widgetSettingsWin *mygo.Window
@@ -852,6 +854,7 @@ func (a *App) syncAll() {
 		a.pageCountSig.Set(max(1, a.State.DesktopPageCount))
 	}
 	a.applyBoardInteractivity()
+	a.rebuildTrayMenu()
 }
 
 // applyBoardInteractivity locks Board Mode OS edge resizing while in Browse Mode
@@ -942,7 +945,22 @@ func (a *App) OpenBoardMode() {
 	w.OnMove(func() {
 		a.scheduleSaveBoardBounds()
 	})
+	w.OnClose(func(e *mygo.CloseEvent) {
+		if resolveCloseAction(a.State.CloseToMinimize, a.quitting, e.Quitting) {
+			e.PreventDefault()
+			a.minimizeModeWindow(w)
+		}
+	})
+	w.OnMinimize(func() {
+		w.SetSkipTaskbar(false)
+		a.rebuildTrayMenu()
+	})
+	w.OnRestore(func() {
+		a.applyTaskbarVisibility()
+		a.rebuildTrayMenu()
+	})
 	a.applyWindowAppearance()
+	a.applyTaskbarVisibility()
 	w.OnClosed(func() {
 		a.cancelBoardResizeAnim()
 		if a.boardBoundsSaveTimer != nil {
@@ -988,7 +1006,22 @@ func (a *App) OpenDesktopMode() {
 	})
 	a.desktopWin = w
 	w.SetFullScreen(true)
+	w.OnClose(func(e *mygo.CloseEvent) {
+		if resolveCloseAction(a.State.CloseToMinimize, a.quitting, e.Quitting) {
+			e.PreventDefault()
+			a.minimizeModeWindow(w)
+		}
+	})
+	w.OnMinimize(func() {
+		w.SetSkipTaskbar(false)
+		a.rebuildTrayMenu()
+	})
+	w.OnRestore(func() {
+		a.applyTaskbarVisibility()
+		a.rebuildTrayMenu()
+	})
 	a.applyWindowAppearance()
+	a.applyTaskbarVisibility()
 	w.OnClosed(func() {
 		if a.desktopWin == w {
 			a.desktopWin = nil
@@ -1036,6 +1069,7 @@ func (a *App) applyBoardLayer() {
 		a.pageCountSig.Set(max(1, a.State.DesktopPageCount))
 	}
 	a.applyBoardInteractivity()
+	a.rebuildTrayMenu()
 }
 
 // syncGridLive updates the desktop grid canvas and settings readouts without
@@ -1146,13 +1180,24 @@ func (a *App) Run() error {
 	mygo.App.OnReady(func() {
 		_ = mygo.App.Dock.SetIcon(resources.IconPNG)
 		a.InitPlugins()
+		a.InitTray()
 		if !a.State.OOBECompleted {
 			a.OpenOOBEWindow()
 			return
 		}
+		if mygo.App.WasOpenedAtLogin() && a.State.AutoStartMode == "desktop" {
+			a.OpenBoardMode()
+			a.OpenDesktopMode()
+			return
+		}
 		a.OpenBoardMode()
 	})
+	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) {
+		a.quitting = true
+	})
 	err := mygo.App.Run()
+	a.DestroyTray()
+	a.stopClockTicker()
 	if a.Plugins != nil {
 		a.Plugins.CloseAll()
 	}

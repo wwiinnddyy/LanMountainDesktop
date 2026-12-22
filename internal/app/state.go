@@ -265,6 +265,10 @@ type State struct {
 	ReceivePrereleases bool
 	Language           string // "auto", "zh-Hans", "zh-Hant", "en", "ja"
 	OOBECompleted      bool
+	AutoStart          bool
+	AutoStartMode      string // "board" (default) or "desktop"
+	HideTaskbarIcon    bool
+	CloseToMinimize    bool
 	SurfaceMaterial    tinadecui.SurfaceMaterial
 	BodyFontSize       float32
 	ToastMessage       string
@@ -377,6 +381,8 @@ func NewState() *State {
 		DockSize:               defaultDockHeight,
 		StatusBar:              grid.DefaultStatusBarConfig(),
 		Weather:                grid.DefaultWeatherConfig(),
+		Language:               "auto",
+		AutoStartMode:          "board",
 		SurfaceMaterial:        tinadecui.SurfaceMaterialNone,
 		BodyFontSize:           tinadecui.FontBody,
 		InteractiveCount:       map[string]int{},
@@ -506,6 +512,14 @@ func (s *State) EnablePersistenceAt(dir string) error {
 		}
 		s.ReceivePrereleases = snap.ReceivePrereleases
 		s.Language = i18n.NormalizePreference(snap.Language)
+		s.AutoStart = snap.AutoStart
+		if snap.AutoStartMode == "desktop" {
+			s.AutoStartMode = "desktop"
+		} else {
+			s.AutoStartMode = "board"
+		}
+		s.HideTaskbarIcon = snap.HideTaskbarIcon
+		s.CloseToMinimize = snap.CloseToMinimize
 		// Existing layout.json files belong to returning users — never nag them with OOBE on upgrade.
 		s.OOBECompleted = true
 	} else if os.IsNotExist(snapErr) {
@@ -709,6 +723,10 @@ func (s *State) SaveLayout() {
 		ReceivePrereleases: s.ReceivePrereleases,
 		Language:           s.Language,
 		OOBECompleted:      s.OOBECompleted,
+		AutoStart:          s.AutoStart,
+		AutoStartMode:      s.AutoStartMode,
+		HideTaskbarIcon:    s.HideTaskbarIcon,
+		CloseToMinimize:    s.CloseToMinimize,
 	})
 }
 

@@ -967,6 +967,8 @@ func (a *App) renderSlotSettingsPage(c *ui.Context) {
 func (a *App) renderWindowWallpaperPage(c *ui.Context) {
 	t := tinadecui.CurrentTokens(c)
 
+	a.renderStartupTraySettingsCard(c)
+
 	renderIconSection(c, iconMonitor, "双模式运行（可并存）", "看板模式是无边框悬浮组件板，桌面模式是全屏壁纸桌面，两者可独立开启或关闭", nil, func() {
 		ui.DynamicOn(func() string {
 			_ = a.settingsRevSig.Get()
