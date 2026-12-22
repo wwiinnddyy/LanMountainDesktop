@@ -4,7 +4,9 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/LanMountain/LanMountainDesktop/internal/grid"
 	"github.com/LanMountain/LanMountainDesktop/internal/i18n"
@@ -121,5 +123,131 @@ func TestWhiteboardWidgetPersistenceAndRender(t *testing.T) {
 		}
 		save("wb_desktop_light.png", dt)
 		save("wb_settings.png", ws)
+	}
+}
+
+// Regression test for crash.log panic:
+//
+//	panic: runtime error: slice bounds out of range [2:0]
+//	github.com/egoist/mygo/ui.pop(...) in (*engine).frame(...)
+//
+// Root cause: scheduleWhiteboardSave ran saveWhiteboardNow on a time.AfterFunc
+// goroutine, calling editor.Snapshot() and editor.MarkSaved() off the UI thread.
+// MarkSaved emitted Update{State:true} -> revSig.Set(...) concurrently with
+// ui.(*engine).frame, corrupting mygo/ui's unguarded package-level context stack.
+func TestWhiteboardAutosaveRunsEditorMutationsOnMainThread(t *testing.T) {
+	defer i18n.SetActive(i18n.LangZhHans)
+
+	var (
+		mu     sync.Mutex
+		queued []func()
+	)
+	prevRun := whiteboardRunOnMain
+	whiteboardRunOnMain = func(fn func()) {
+		mu.Lock()
+		queued = append(queued, fn)
+		mu.Unlock()
+	}
+	defer func() { whiteboardRunOnMain = prevRun }()
+
+	drainMain := func() int {
+		ran := 0
+		for {
+			mu.Lock()
+			if len(queued) == 0 {
+				mu.Unlock()
+				return ran
+			}
+			batch := queued
+			queued = nil
+			mu.Unlock()
+			for _, fn := range batch {
+				fn()
+				ran++
+			}
+		}
+	}
+
+	dir := t.TempDir()
+	a := New()
+	a.State.layoutPath = filepath.Join(dir, "layout.json")
+	item := grid.StackItem{ID: "wb-autosave-test", Label: "自由白板", Kind: grid.StackItemKindWhiteboard}
+	a.State.Slots = []grid.Slot{
+		{ID: "wb-slot", Label: "自由白板", Col: 0, Row: 0, ColSpan: 4, RowSpan: 3, Items: []grid.StackItem{item}},
+	}
+	a.State.EditMode = false
+	a.State.Grid.ShowGrid = false
+	a.syncAll()
+
+	dt := ui.NewTester(a.DesktopView, 1280, 720)
+	dt.Frame()
+	dt.Frame()
+
+	entry := a.ensureWhiteboard(item, false)
+	observeRev := entry.revSig.Peek()
+
+	// Simulate rapid drawing bursts and verify frames render cleanly without
+	// any off-thread editor/signal mutations when the 250ms debounce timer fires.
+	for i := 0; i < 3; i++ {
+		y := float64(50 + i*35)
+		ts := float64(i * 100)
+		for _, ev := range []ink.PointerInput{
+			{Kind: ink.Press, Device: ink.Mouse, Sample: ink.Sample{Position: ink.Vec{X: 30, Y: y}, Time: ts + 1}},
+			{Kind: ink.Move, Device: ink.Mouse, Sample: ink.Sample{Position: ink.Vec{X: 140, Y: y + 18}, Time: ts + 16}},
+			{Kind: ink.Move, Device: ink.Mouse, Sample: ink.Sample{Position: ink.Vec{X: 250, Y: y - 10}, Time: ts + 32}},
+			{Kind: ink.Release, Device: ink.Mouse, Sample: ink.Sample{Position: ink.Vec{X: 300, Y: y + 6}, Time: ts + 48}},
+		} {
+			if err := entry.editor.Pointer(ev); err != nil {
+				t.Fatalf("Pointer(%v) stroke %d failed: %v", ev.Kind, i, err)
+			}
+		}
+		dt.Frame()
+	}
+	if !entry.editor.State().Dirty {
+		t.Fatalf("expected whiteboard editor to be dirty after drawing")
+	}
+
+	// Wait past the 250ms debounce timer while pumping frames; nothing must
+	// mutate revSig or call MarkSaved until drainMain runs on the UI thread.
+	deadline := time.Now().Add(400 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		dt.Frame()
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !entry.editor.State().Dirty {
+		t.Fatalf("expected editor to stay dirty until queued main-thread callback executes")
+	}
+
+	// Drain initial queued saveWhiteboardFromMain (which starts background disk write).
+	if n := drainMain(); n == 0 {
+		t.Fatalf("expected debounce timer to queue saveWhiteboardFromMain on main thread")
+	}
+
+	// Wait for background write to finish and queue markWhiteboardSavedOnMain.
+	waitWrite := time.Now().Add(2 * time.Second)
+	for time.Now().Before(waitWrite) {
+		dt.Frame()
+		if drainMain() > 0 && !entry.editor.State().Dirty {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if entry.editor.State().Dirty {
+		t.Fatalf("expected editor to be marked clean after main-thread drain")
+	}
+	if entry.revSig.Peek() <= observeRev {
+		t.Fatalf("expected revSig to advance after drawing and saving")
+	}
+
+	// Confirm the saved .myinkgo file exists and decodes cleanly with all 3 strokes.
+	reloaded := New()
+	reloaded.State.layoutPath = filepath.Join(dir, "layout.json")
+	reloadedEntry := reloaded.ensureWhiteboard(item, false)
+	strokes := 0
+	for range reloadedEntry.editor.Snapshot().Strokes() {
+		strokes++
+	}
+	if strokes != 3 {
+		t.Fatalf("expected 3 strokes saved & reloaded, got %d", strokes)
 	}
 }

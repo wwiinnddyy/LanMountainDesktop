@@ -46,6 +46,10 @@ func wbSwatches(dark bool) []wbSwatch {
 	}
 }
 
+// whiteboardRunOnMain marshals editor/signal access back onto the UI thread.
+// Replaced only in tests to deterministically pump queued main-thread work.
+var whiteboardRunOnMain = mygo.RunOnMain
+
 type whiteboardEntry struct {
 	itemID    string
 	editor    *ink.Editor
@@ -54,6 +58,9 @@ type whiteboardEntry struct {
 	unsub     func()
 	mu        sync.Mutex
 	saveTimer *time.Timer
+	writeMu   sync.Mutex
+	dirtySeq  uint64
+	savedSeq  uint64
 }
 
 func safeWhiteboardFile(id string) string {
@@ -96,25 +103,92 @@ func (a *App) loadWhiteboardSnapshot(itemID string) ink.Snapshot {
 	return snap
 }
 
+func writeWhiteboardAtomic(p string, snap ink.Snapshot) error {
+	var buf bytes.Buffer
+	if err := ink.Encode(&buf, snap); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+func (a *App) markWhiteboardSavedOnMain(entry *whiteboardEntry, seq uint64) {
+	if entry.editor == nil {
+		return
+	}
+	entry.mu.Lock()
+	if seq > entry.savedSeq {
+		entry.savedSeq = seq
+	}
+	latest := entry.dirtySeq
+	entry.mu.Unlock()
+	if latest == seq && !entry.editor.Active() {
+		entry.editor.MarkSaved()
+	}
+}
+
+// saveWhiteboardNow captures and persists the whiteboard synchronously.
+// Must be called on the UI thread (myinkgo Editor and ui.Signal are single-owner).
 func (a *App) saveWhiteboardNow(entry *whiteboardEntry) {
 	p := a.whiteboardPath(entry.itemID)
 	if p == "" || entry.editor == nil {
 		return
 	}
-	var buf bytes.Buffer
-	if err := ink.Encode(&buf, entry.editor.Snapshot()); err != nil {
+	entry.mu.Lock()
+	if entry.saveTimer != nil {
+		entry.saveTimer.Stop()
+		entry.saveTimer = nil
+	}
+	seq := entry.dirtySeq
+	entry.mu.Unlock()
+
+	snap := entry.editor.Snapshot()
+	entry.writeMu.Lock()
+	err := writeWhiteboardAtomic(p, snap)
+	entry.writeMu.Unlock()
+	if err == nil {
+		a.markWhiteboardSavedOnMain(entry, seq)
+	}
+}
+
+// saveWhiteboardFromMain snapshots on the UI thread, writes the file off-thread,
+// and calls MarkSaved back on the UI thread so ui.Signal never races ui.frame.
+// Must be called on the UI thread.
+func (a *App) saveWhiteboardFromMain(entry *whiteboardEntry) {
+	p := a.whiteboardPath(entry.itemID)
+	if p == "" || entry.editor == nil {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	entry.mu.Lock()
+	if entry.saveTimer != nil {
+		entry.saveTimer.Stop()
+		entry.saveTimer = nil
+	}
+	seq := entry.dirtySeq
+	alreadySaved := seq == entry.savedSeq
+	entry.mu.Unlock()
+	if alreadySaved {
 		return
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
-		return
-	}
-	if err := os.Rename(tmp, p); err == nil {
-		entry.editor.MarkSaved()
-	}
+
+	snap := entry.editor.Snapshot()
+	go func() {
+		entry.writeMu.Lock()
+		err := writeWhiteboardAtomic(p, snap)
+		entry.writeMu.Unlock()
+		if err != nil {
+			return
+		}
+		whiteboardRunOnMain(func() {
+			a.markWhiteboardSavedOnMain(entry, seq)
+		})
+	}()
 }
 
 func (a *App) scheduleWhiteboardSave(entry *whiteboardEntry) {
@@ -123,11 +197,14 @@ func (a *App) scheduleWhiteboardSave(entry *whiteboardEntry) {
 	}
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
+	entry.dirtySeq++
 	if entry.saveTimer != nil {
 		entry.saveTimer.Stop()
 	}
 	entry.saveTimer = time.AfterFunc(250*time.Millisecond, func() {
-		a.saveWhiteboardNow(entry)
+		whiteboardRunOnMain(func() {
+			a.saveWhiteboardFromMain(entry)
+		})
 	})
 }
 
