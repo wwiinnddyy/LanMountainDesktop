@@ -260,7 +260,9 @@ func (a *App) WidgetSettingsView() {
 					}
 					it := sl.ActiveItem()
 					_, registered := a.widgetRegistry().Lookup(it.Kind)
-					return fmt.Sprintf("%s|%s|%d|%d|%v|%d|%s|%v", sl.ID, it.ID, sl.ColSpan, sl.RowSpan, a.weatherSearching, len(a.weatherSearchResults), a.weatherSearchErr, registered)
+					tick := a.widgetRefreshBucket(it)
+					return fmt.Sprintf("%s|%s|%d|%d|%v|%d|%s|%v|%d|%v|%d",
+						sl.ID, it.ID, sl.ColSpan, sl.RowSpan, a.weatherSearching, len(a.weatherSearchResults), a.weatherSearchErr, registered, tick, sl.AutoRotate, sl.EffectiveRotateInterval())
 				}, func(key string) {
 					if key == "missing" {
 						ui.Column().
@@ -407,6 +409,9 @@ func (a *App) WidgetSettingsView() {
 														ui.Text("该插槽尚未绑定特定功能组件，可在左侧调整尺寸，或从桌面组件库拖入新组件。").
 															Style(s.Of(s.FontSize(t.Type.Compact), s.TextColor(t.TextMuted)))
 													})
+												}
+												if sl.StackCount() > 1 {
+													a.renderStackAutoRotateCard(c, t, sl)
 												}
 											})
 									})

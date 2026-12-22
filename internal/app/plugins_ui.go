@@ -75,9 +75,10 @@ func (a *App) registerPluginWidgets() {
 					Name:         wd.Name,
 					Category:     normalizePluginCategory(wd.Category),
 					Summary:      wd.Summary,
-					Icon:         resolvePluginIcon(wd.Icon),
-					Proportional: wd.Proportional,
-					Variants:     variants,
+					Icon:           resolvePluginIcon(wd.Icon),
+					Proportional:   wd.Proportional,
+					RefreshSeconds: wd.RefreshSeconds,
+					Variants:       variants,
 				},
 				IsReal: true,
 				Render: func(app *App, c *ui.Context, t tinadecui.Tokens, item grid.StackItem, colSpan, rowSpan int, cardW, cardH float32) {

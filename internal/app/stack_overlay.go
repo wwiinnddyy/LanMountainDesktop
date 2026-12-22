@@ -949,9 +949,10 @@ func (a *App) renderCarouselCard(c *ui.Context, t tinadecui.Tokens, isDesktop bo
 					return "gone"
 				}
 				curItem := sl.EffectiveItems()[idx]
-				return fmt.Sprintf("%s|%d|%d|%.0f|%.0f|%d|%d|%s|%s",
+				tick := a.widgetRefreshBucket(curItem)
+				return fmt.Sprintf("%s|%d|%d|%.0f|%.0f|%d|%d|%s|%s|%d",
 					curItem.ID, sl.ColSpan, sl.RowSpan, sz.Width, sz.Height, cfgRev, weathRev,
-					curItem.ConfigString("city", ""), curItem.ConfigString("content", ""))
+					curItem.ConfigString("city", ""), curItem.ConfigString("content", ""), tick)
 			}, func(key string) {
 				if key == "missing" || key == "gone" {
 					return

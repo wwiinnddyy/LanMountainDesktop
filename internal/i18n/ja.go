@@ -260,4 +260,15 @@ var jaMessages = map[string]string{
 	"wb.finger.desc":      "オンにするとタッチで直接描画し、オフでキャンバス移動になります",
 	"wb.smooth.title":     "自然な補正",
 	"wb.smooth.desc":      "速度に応じた補正で滑らかな筆跡を保ちます",
+
+	"stack.rotate.title":    "スタック自動切替",
+	"stack.rotate.toggle":   "カードを自動ローテーション",
+	"stack.rotate.desc":     "指定間隔で次のウィジェットへ滑らかに切り替えます（編集中は一時停止）",
+	"stack.rotate.interval": "切替間隔",
+	"stack.rotate.30s":      "30秒",
+	"stack.rotate.1m":       "1分",
+	"stack.rotate.3m":       "3分",
+	"stack.rotate.5m":       "5分",
+	"stack.rotate.10m":      "10分",
+	"stack.rotate.30m":      "30分",
 }

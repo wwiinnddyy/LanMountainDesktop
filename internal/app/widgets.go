@@ -101,14 +101,43 @@ type WidgetVariant struct {
 
 // WidgetSpec defines a registered desktop widget shown in the Widget Library.
 type WidgetSpec struct {
-	ID           string
-	Kind         string
-	Name         string
-	Category     string
-	Summary      string
-	Icon         *ui.SVG
-	Proportional bool
-	Variants     []WidgetVariant
+	ID             string
+	Kind           string
+	Name           string
+	Category       string
+	Summary        string
+	Icon           *ui.SVG
+	Proportional   bool
+	RefreshSeconds int
+	Variants       []WidgetVariant
+}
+
+// widgetRefreshBucket returns a reactive clock-derived key fragment so
+// ui.DynamicOn refreshes ONLY widgets that genuinely depend on time or
+// periodic data (clocks, weather, and plugins declaring refreshSeconds),
+// leaving static/editing widgets untouched.
+func (a *App) widgetRefreshBucket(item grid.StackItem) int64 {
+	if a == nil || a.clockSig == nil {
+		return 0
+	}
+	switch {
+	case item.IsClock():
+		if item.ConfigBool("showSeconds", true) {
+			return a.clockSig.Get()
+		}
+		return a.clockSig.Get() / 60
+	case item.IsWorldClock():
+		return a.clockSig.Get()
+	case item.IsAnalogClock():
+		// Hands repaint smoothly each second via ui.Effect; date chip refreshes each minute.
+		return a.clockSig.Get() / 60
+	case item.IsAnyWeather():
+		return a.clockSig.Get() / 60
+	}
+	if spec, ok := a.widgetRegistry().SpecByKind(item.Kind); ok && spec.RefreshSeconds > 0 {
+		return a.clockSig.Get() / int64(spec.RefreshSeconds)
+	}
+	return 0
 }
 
 // WidgetSpecByKind returns the registered WidgetSpec matching kind (including legacy aliases).

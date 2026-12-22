@@ -1967,8 +1967,9 @@ func (a *App) renderSlot(c *ui.Context, id string, isDesktop bool) {
 										}
 										sr := lay.SlotRect(cur.Col, cur.Row, cur.ColSpan, cur.RowSpan)
 										accent := curItem.ConfigString("accent", "")
-										return fmt.Sprintf("%s|%d|%d|%.0f|%.0f|%v|%v|%d|%s",
-											curItem.ID, cur.ColSpan, cur.RowSpan, sr.W, sr.H, a.State.EditMode, isInlineEdit, cfgRev, accent)
+										tick := a.widgetRefreshBucket(curItem)
+										return fmt.Sprintf("%s|%d|%d|%.0f|%.0f|%v|%v|%d|%s|%d",
+											curItem.ID, cur.ColSpan, cur.RowSpan, sr.W, sr.H, a.State.EditMode, isInlineEdit, cfgRev, accent, tick)
 									}, func(key string) {
 										if key == "" {
 											return

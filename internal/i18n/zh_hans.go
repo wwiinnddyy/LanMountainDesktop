@@ -274,4 +274,16 @@ var zhHansMessages = map[string]string{
 	"wb.finger.desc":      "开启后可用触摸手指直接落笔，关闭则单指平移画布",
 	"wb.smooth.title":     "自然笔迹顺滑",
 	"wb.smooth.desc":      "使用速度自适应阻尼平滑抖动，保留真实落笔节奏",
+
+	// Stack auto-rotate
+	"stack.rotate.title":    "叠放自动切换",
+	"stack.rotate.toggle":   "自动轮换卡片",
+	"stack.rotate.desc":     "按设定间隔平滑切换至下一张叠放组件（编辑或展开时自动暂停）",
+	"stack.rotate.interval": "切换间隔",
+	"stack.rotate.30s":      "30 秒",
+	"stack.rotate.1m":       "1 分钟",
+	"stack.rotate.3m":       "3 分钟",
+	"stack.rotate.5m":       "5 分钟",
+	"stack.rotate.10m":      "10 分钟",
+	"stack.rotate.30m":      "30 分钟",
 }

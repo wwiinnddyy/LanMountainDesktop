@@ -401,15 +401,28 @@ func gcdInt(a, b int) int {
 // Slot represents a placed container slot on the desktop grid.
 // A Slot may hold a single item or multiple stacked items (iOS/Android widget stack).
 type Slot struct {
-	ID          string      `json:"id"`
-	Label       string      `json:"label"`
-	Page        int         `json:"page,omitempty"`
-	Col         int         `json:"col"`
-	Row         int         `json:"row"`
-	ColSpan     int         `json:"colSpan"`
-	RowSpan     int         `json:"rowSpan"`
-	Items       []StackItem `json:"items,omitempty"`
-	ActiveIndex int         `json:"activeIndex,omitempty"`
+	ID                string      `json:"id"`
+	Label             string      `json:"label"`
+	Page              int         `json:"page,omitempty"`
+	Col               int         `json:"col"`
+	Row               int         `json:"row"`
+	ColSpan           int         `json:"colSpan"`
+	RowSpan           int         `json:"rowSpan"`
+	Items             []StackItem `json:"items,omitempty"`
+	ActiveIndex       int         `json:"activeIndex,omitempty"`
+	AutoRotate        bool        `json:"autoRotate,omitempty"`
+	RotateIntervalSec int         `json:"rotateIntervalSec,omitempty"`
+}
+
+// DefaultStackRotateSec is the default auto-rotation interval for stacked widgets (5 minutes).
+const DefaultStackRotateSec = 300
+
+// EffectiveRotateInterval returns the validated rotation interval in seconds (default 300s).
+func (s Slot) EffectiveRotateInterval() int {
+	if s.RotateIntervalSec < 10 {
+		return DefaultStackRotateSec
+	}
+	return s.RotateIntervalSec
 }
 
 // EffectiveItems returns s.Items, synthesizing a single default item if legacy/empty.

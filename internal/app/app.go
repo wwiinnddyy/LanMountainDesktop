@@ -148,7 +148,10 @@ type App struct {
 	fontDragging      bool
 	lastWheelAt       map[string]time.Time
 	cancelClockTick   func()
+	clockStop         chan struct{}
 	clockRunning      bool
+	stackRotateLast   map[string]time.Time
+	stackRotateIdx    map[string]int
 	widgetPullTracker SwipeTracker
 	widgetPullAnchorX float32
 	widgetPullAnchorY float32
@@ -536,36 +539,117 @@ func (a *App) clockNow() time.Time {
 }
 
 func (a *App) startClockTicker(c *ui.Context) {
-	if c == nil || a.clockRunning {
+	if a.clockRunning {
 		return
 	}
 	a.clockRunning = true
-	var schedule func()
-	schedule = func() {
-		now := time.Now()
-		// Align tightly to the next wall-clock second boundary.
-		next := now.Truncate(time.Second).Add(time.Second)
-		wait := time.Until(next)
-		if wait < 50*time.Millisecond {
-			wait = time.Second
-		}
-		a.cancelClockTick = c.After(wait, func() {
-			if !a.clockRunning {
-				return
+	stop := make(chan struct{})
+	a.clockStop = stop
+	go func() {
+		for {
+			now := time.Now()
+			next := now.Truncate(time.Second).Add(time.Second)
+			wait := time.Until(next)
+			if wait < 50*time.Millisecond {
+				wait = time.Second
 			}
-			a.clockSig.Set(time.Now().Unix())
-			schedule()
-		})
-	}
-	schedule()
+			timer := time.NewTimer(wait)
+			select {
+			case <-stop:
+				timer.Stop()
+				return
+			case <-timer.C:
+				tickNow := time.Now()
+				mygo.RunOnMain(func() {
+					defer func() { _ = recover() }()
+					if !a.clockRunning {
+						return
+					}
+					a.clockSig.Set(tickNow.Unix())
+					a.checkAutoRotateStacks(tickNow)
+				})
+			}
+		}
+	}()
 }
 
 func (a *App) stopClockTicker() {
 	a.clockRunning = false
+	if a.clockStop != nil {
+		close(a.clockStop)
+		a.clockStop = nil
+	}
 	if a.cancelClockTick != nil {
 		a.cancelClockTick()
 		a.cancelClockTick = nil
 	}
+}
+
+func (a *App) markStackRotated(slotID string, now time.Time) {
+	if a.stackRotateLast == nil {
+		a.stackRotateLast = map[string]time.Time{}
+	}
+	a.stackRotateLast[slotID] = now
+}
+
+// checkAutoRotateStacks advances any stacked slot whose AutoRotate flag is enabled
+// and whose configured interval has elapsed since its last switch. Skips editing,
+// dragging, open stack overlay, and active inline Markdown note editing.
+func (a *App) checkAutoRotateStacks(now time.Time) int {
+	if a == nil || a.State == nil || a.State.EditMode || a.State.Drag.Active() {
+		return 0
+	}
+	if a.stackRotateLast == nil {
+		a.stackRotateLast = map[string]time.Time{}
+	}
+	if a.stackRotateIdx == nil {
+		a.stackRotateIdx = map[string]int{}
+	}
+	rotated := 0
+	scan := func(slots []grid.Slot) {
+		for _, sl := range slots {
+			if !sl.AutoRotate || sl.StackCount() <= 1 {
+				continue
+			}
+			curIdx := sl.ClampedActiveIndex()
+			if a.State.StackOverlaySlotID == sl.ID {
+				a.stackRotateLast[sl.ID] = now
+				a.stackRotateIdx[sl.ID] = curIdx
+				continue
+			}
+			if a.editingNoteItemID != "" && a.editingNoteItemID == sl.ActiveItem().ID {
+				a.stackRotateLast[sl.ID] = now
+				a.stackRotateIdx[sl.ID] = curIdx
+				continue
+			}
+			last, seen := a.stackRotateLast[sl.ID]
+			prevIdx, seenIdx := a.stackRotateIdx[sl.ID]
+			if !seen || (seenIdx && prevIdx != curIdx) {
+				// Seed timer on startup or reset cleanly after any manual card switch.
+				a.stackRotateLast[sl.ID] = now
+				a.stackRotateIdx[sl.ID] = curIdx
+				continue
+			}
+			interval := time.Duration(sl.EffectiveRotateInterval()) * time.Second
+			if now.Sub(last) < interval {
+				continue
+			}
+			if a.State.StepStack(sl.ID, +1, true) {
+				a.stackRotateLast[sl.ID] = now
+				a.stackRotateIdx[sl.ID] = (curIdx + 1) % sl.StackCount()
+				rotated++
+			}
+		}
+	}
+	scan(a.State.Slots)
+	scan(a.State.BoardSlots)
+	if rotated > 0 {
+		if a.slotsRevSig != nil {
+			a.slotsRevSig.Set(a.slotsRevSig.Peek() + 1)
+		}
+		a.bumpWidgetSettings()
+	}
+	return rotated
 }
 
 // launchFlyingUnstack pops itemID out of slotID onto the active mode's grid and animates a

@@ -260,4 +260,15 @@ var zhHantMessages = map[string]string{
 	"wb.finger.desc":      "開啟後可用觸控手指直接落筆，關閉則單指平移畫布",
 	"wb.smooth.title":     "自然筆跡順滑",
 	"wb.smooth.desc":      "使用速度自適應阻尼平滑抖動，保留真實落筆節奏",
+
+	"stack.rotate.title":    "疊放自動切換",
+	"stack.rotate.toggle":   "自動輪換卡片",
+	"stack.rotate.desc":     "依設定間隔平滑切換至下一張疊放元件（編輯或展開時自動暫停）",
+	"stack.rotate.interval": "切換間隔",
+	"stack.rotate.30s":      "30 秒",
+	"stack.rotate.1m":       "1 分鐘",
+	"stack.rotate.3m":       "3 分鐘",
+	"stack.rotate.5m":       "5 分鐘",
+	"stack.rotate.10m":      "10 分鐘",
+	"stack.rotate.30m":      "30 分鐘",
 }

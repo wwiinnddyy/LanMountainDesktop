@@ -810,6 +810,9 @@ func (a *App) renderSlotSettingsPage(c *ui.Context) {
 							},
 						})
 					}, func() {
+						if sl.StackCount() > 1 {
+							a.renderStackAutoRotateCard(c, t, sl)
+						}
 						for i, item := range items {
 							idx := i
 							isActive := idx == activeIdx

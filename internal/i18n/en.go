@@ -260,4 +260,15 @@ var enMessages = map[string]string{
 	"wb.finger.desc":      "Draw directly with touch; turn off to pan with one finger",
 	"wb.smooth.title":     "Natural smoothing",
 	"wb.smooth.desc":      "Adaptive wobble damping keeps strokes crisp and fluid",
+
+	"stack.rotate.title":    "Auto-Rotate Stack",
+	"stack.rotate.toggle":   "Cycle cards automatically",
+	"stack.rotate.desc":     "Smoothly switch to the next stacked widget on an interval (pauses while editing)",
+	"stack.rotate.interval": "Interval",
+	"stack.rotate.30s":      "30 s",
+	"stack.rotate.1m":       "1 min",
+	"stack.rotate.3m":       "3 min",
+	"stack.rotate.5m":       "5 min",
+	"stack.rotate.10m":      "10 min",
+	"stack.rotate.30m":      "30 min",
 }
