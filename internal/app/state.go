@@ -566,11 +566,23 @@ func (s *State) applyLoadedDesktopLayout(lay grid.Layout, raw []grid.Slot, pageC
 	cleanLegacyEmptyLayers(s.Slots)
 }
 
-func (s *State) applyLoadedBoardLayout(lay grid.Layout, raw []grid.Slot) {
+func (s *State) applyLoadedBoardLayout(_ grid.Layout, raw []grid.Slot) {
 	boardRaw := make([]grid.Slot, len(raw))
 	copy(boardRaw, raw)
 	for i := range boardRaw {
 		boardRaw[i].Page = 0
+		if boardRaw[i].Col < 0 {
+			boardRaw[i].Col = 0
+		}
+		if boardRaw[i].Row < 0 {
+			boardRaw[i].Row = 0
+		}
+		if boardRaw[i].ColSpan < 1 {
+			boardRaw[i].ColSpan = 1
+		}
+		if boardRaw[i].RowSpan < 1 {
+			boardRaw[i].RowSpan = 1
+		}
 		if !hasPrefix(boardRaw[i].ID, "board-") {
 			boardRaw[i].ID = "board-" + boardRaw[i].ID
 		}
@@ -580,7 +592,10 @@ func (s *State) applyLoadedBoardLayout(lay grid.Layout, raw []grid.Slot) {
 			}
 		}
 	}
-	s.BoardSlots = lay.Reflow(boardRaw)
+	// Preserve exact persisted spans and coordinates on load; responsive display
+	// uses non-destructive Layout.ProjectSlots at render time so exiting and
+	// re-entering Board Mode NEVER permanently shrinks widgets to 1x1.
+	s.BoardSlots = boardRaw
 	if s.BoardSlots == nil {
 		s.BoardSlots = []grid.Slot{}
 	}

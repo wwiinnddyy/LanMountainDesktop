@@ -3276,3 +3276,58 @@ func TestFeedbackCenterUIAndActions(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardModeReloadPreservesWidgetSpansAndBounds(t *testing.T) {
+	dir := t.TempDir()
+	a := New()
+	if err := a.State.EnablePersistenceAt(dir); err != nil && !os.IsNotExist(err) {
+		t.Fatalf("EnablePersistenceAt failed: %v", err)
+	}
+	a.State.BoardBounds = &grid.WindowBounds{X: 120, Y: 90, Width: 960, Height: 620, HasPos: true}
+	a.State.BoardSlots = []grid.Slot{
+		{ID: "board-a", Label: "A", Col: 0, Row: 0, ColSpan: 4, RowSpan: 2, Items: []grid.StackItem{{ID: "board-i1", Kind: grid.StackItemKindClock}}},
+		{ID: "board-b", Label: "B", Col: 4, Row: 0, ColSpan: 4, RowSpan: 4, Items: []grid.StackItem{{ID: "board-i2", Kind: grid.StackItemKindMarkdownNote}}},
+		{ID: "board-c", Label: "C", Col: 0, Row: 2, ColSpan: 2, RowSpan: 2, Items: []grid.StackItem{{ID: "board-i3", Kind: grid.StackItemKindWeather}}},
+	}
+	a.State.SaveLayout()
+	a.State.SaveBoardLayout()
+
+	// Simulate reopening with a smaller temporary Desktop canvas (e.g. 520x320) ->
+	// BoardSlots MUST stay untouched at their exact original Col/Row/ColSpan/RowSpan!
+	reloaded := NewState()
+	reloaded.SetCanvasSize(520, 320)
+	if err := reloaded.EnablePersistenceAt(dir); err != nil {
+		t.Fatalf("reload EnablePersistenceAt failed: %v", err)
+	}
+	if len(reloaded.BoardSlots) != 3 {
+		t.Fatalf("expected 3 preserved BoardSlots, got %d", len(reloaded.BoardSlots))
+	}
+	want := [][4]int{{0, 0, 4, 2}, {4, 0, 4, 4}, {0, 2, 2, 2}}
+	for i, w := range want {
+		sl := reloaded.BoardSlots[i]
+		if sl.Col != w[0] || sl.Row != w[1] || sl.ColSpan != w[2] || sl.RowSpan != w[3] {
+			t.Fatalf("slot %s distorted on reload: got (%d,%d %dx%d), want (%d,%d %dx%d)",
+				sl.ID, sl.Col, sl.Row, sl.ColSpan, sl.RowSpan, w[0], w[1], w[2], w[3])
+		}
+	}
+}
+
+func TestUpdatesFallbackButtonEnabledWhenUpdaterDisabled(t *testing.T) {
+	a := New()
+	a.State.SettingsSection = SettingsSectionUpdates
+	a.syncAll()
+
+	tt := ui.NewTester(a.SettingsView, 1020, 720)
+	tt.Frame()
+	if !tt.HasText("检查更新") {
+		t.Fatal("expected 检查更新 button visible")
+	}
+	// When !mygo.Updater.Enabled(), clicking 检查更新 should NOT be blocked as disabled;
+	// and when an update is found, hero button switches to 下载新版安装包.
+	a.updateAvail = &mygo.Update{Version: "9.9.9", Notes: "新版本测试"}
+	a.bumpSettings()
+	tt.Frame()
+	if !tt.HasText("下载并安装") || !tt.HasText("GitHub Releases") {
+		t.Fatalf("expected 下载并安装 and GitHub Releases fallback hint when updater disabled, texts=%v", tt.Texts())
+	}
+}

@@ -865,6 +865,8 @@ func (a *App) OpenBoardMode() {
 // CloseBoardMode closes the Board Mode window without closing Desktop Mode if it is open.
 func (a *App) CloseBoardMode() {
 	if a.BoardOpen() {
+		a.captureBoardBoundsNow()
+		a.State.SaveLayout()
 		a.win.Close()
 	}
 }

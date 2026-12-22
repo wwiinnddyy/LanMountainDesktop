@@ -2,8 +2,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -17,9 +21,9 @@ import (
 )
 
 const (
-	repoURL      = "https://github.com/wwiinnddyy/LanMountainDesktop"
-	releasesURL  = "https://github.com/wwiinnddyy/LanMountainDesktop/releases"
-	fallbackVer  = "1.0.0-rc.1"
+	repoURL     = "https://github.com/wwiinnddyy/LanMountainDesktop"
+	releasesURL = "https://github.com/wwiinnddyy/LanMountainDesktop/releases"
+	fallbackVer = "1.0.0-rc.1"
 )
 
 func (a *App) appVersionString() string {
@@ -29,16 +33,91 @@ func (a *App) appVersionString() string {
 	return fallbackVer
 }
 
+// updaterDisabledReason explains why mygo.Updater.Enabled() returned false so
+// Windows users know immediately whether it's a dev build or a non-writable dir.
+func updaterDisabledReason() string {
+	if mygo.IsDev() {
+		return "当前为开发构建，将改为检查并跳转到安装包下载页"
+	}
+	exe, err := os.Executable()
+	if err == nil && exe != "" {
+		dir := filepath.Dir(exe)
+		parent := filepath.Dir(dir)
+		if probe, pErr := os.MkdirTemp(parent, ".lmd-probe-"); pErr != nil {
+			return fmt.Sprintf("安装目录无写入权限（%s），将改为检查并下载最新安装包", dir)
+		} else {
+			_ = os.Remove(probe)
+		}
+	}
+	return i18n.T("updates.status.disabled")
+}
+
+type manifestPreview struct {
+	Version string `json:"version"`
+	Date    string `json:"date"`
+	URL     string `json:"url"`
+}
+
+func (a *App) checkForUpdatesFallback() {
+	a.updateChecking = true
+	a.updateErr = ""
+	a.updateUpToDate = false
+	a.bumpSettings()
+
+	pre := a.State.ReceivePrereleases
+	curVer := a.appVersionString()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		src := newS3UpdateSource()
+		rc, err := src.Manifest(ctx, pre)
+		var avail *mygo.Update
+		var checkErr error
+		if err != nil {
+			checkErr = err
+		} else {
+			defer rc.Close()
+			var mp manifestPreview
+			if dErr := json.NewDecoder(io.LimitReader(rc, 1<<20)).Decode(&mp); dErr != nil {
+				checkErr = dErr
+			} else if mp.Version != "" && compareReleaseVersions(mp.Version, curVer) > 0 {
+				var dt time.Time
+				if mp.Date != "" {
+					dt, _ = time.Parse(time.RFC3339, mp.Date)
+				}
+				avail = &mygo.Update{
+					Version: mp.Version,
+					Notes:   "当前环境未启用原地自动替换，请点击「下载并安装」打开最新版发布页手动安装升级。",
+					Date:    dt,
+				}
+			}
+		}
+		mygo.RunOnMain(func() {
+			defer func() { _ = recover() }()
+			a.updateChecking = false
+			a.updateCheckedAt = time.Now()
+			if checkErr != nil {
+				a.updateErr = fmt.Sprintf("检查更新失败：%v", checkErr)
+				a.updateAvail = nil
+			} else if avail == nil {
+				a.updateAvail = nil
+				a.updateUpToDate = true
+			} else {
+				a.updateAvail = avail
+				a.updateUpToDate = false
+				a.updateReady = false
+			}
+			a.bumpSettings()
+		})
+	}()
+}
+
 func (a *App) checkForUpdates() {
 	if a.updateChecking || a.updateInstalling {
 		return
 	}
 	if !mygo.Updater.Enabled() {
-		a.updateErr = ""
-		a.updateUpToDate = false
-		a.updateAvail = nil
-		a.updateCheckedAt = time.Now()
-		a.bumpSettings()
+		a.checkForUpdatesFallback()
 		return
 	}
 	a.updateChecking = true
@@ -58,9 +137,10 @@ func (a *App) checkForUpdates() {
 				if errors.Is(err, mygo.ErrUpdatesDisabled) {
 					a.updateErr = ""
 					a.updateAvail = nil
-				} else {
-					a.updateErr = fmt.Sprintf("检查更新失败：%v", err)
+					a.checkForUpdatesFallback()
+					return
 				}
+				a.updateErr = fmt.Sprintf("检查更新失败：%v", err)
 			} else if up == nil {
 				a.updateAvail = nil
 				a.updateUpToDate = true
@@ -80,6 +160,14 @@ func (a *App) checkForUpdates() {
 func (a *App) installAvailableUpdate() {
 	up := a.updateAvail
 	if up == nil || a.updateInstalling || a.updateReady {
+		return
+	}
+	if !mygo.Updater.Enabled() {
+		targetURL := releasesURL
+		if strings.TrimSpace(up.Version) != "" {
+			targetURL = fmt.Sprintf("%s/tag/v%s", releasesURL, strings.TrimPrefix(strings.TrimSpace(up.Version), "v"))
+		}
+		go func() { _ = mygo.Shell.OpenExternal(targetURL) }()
 		return
 	}
 	a.updateInstalling = true
@@ -139,7 +227,8 @@ func formatBytesMB(n int64) string {
 }
 
 // renderUpdatesSettingsPage renders the 关于与更新 page inside Settings, wired
-// directly to mygo.Updater (Ed25519 signature verification + delta updates).
+// directly to mygo.Updater (Ed25519 signature verification + delta updates) with
+// a read-only manifest check fallback when in-place self-update is unavailable.
 func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 	t := tinadecui.CurrentTokens(c)
 
@@ -194,10 +283,10 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 								statusMsg = i18n.T("updates.status.checking")
 							} else if a.updateAvail != nil {
 								statusMsg = i18n.Tf("updates.status.available", a.updateAvail.Version)
-							} else if !enabled {
-								statusMsg = i18n.T("updates.status.disabled")
 							} else if a.updateUpToDate {
 								statusMsg = i18n.Tf("updates.status.upToDate", a.updateCheckedAt.Format("15:04"))
+							} else if !enabled {
+								statusMsg = updaterDisabledReason()
 							}
 							ui.Text(statusMsg).Style(s.Of(
 								s.FontSize(t.Type.Meta),
@@ -236,7 +325,7 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 								Variant:  tinadecui.ButtonPrimary,
 								Size:     tinadecui.SizeSM,
 								Icon:     tinadecui.IconRefresh,
-								Disabled: a.updateChecking || a.updateInstalling || !enabled,
+								Disabled: a.updateChecking || a.updateInstalling,
 								OnClick: func() {
 									a.checkForUpdates()
 								},
@@ -308,7 +397,9 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 		if a.updateAvail != nil {
 			up := a.updateAvail
 			sub := "已通过官方清单校验，安装时会再次验证 Ed25519 签名"
-			if !up.Date.IsZero() {
+			if !enabled {
+				sub = "点击「下载新版安装包」前往 GitHub Releases 获取对应平台安装包"
+			} else if !up.Date.IsZero() {
 				sub = fmt.Sprintf("发布于 %s · 安装时自动验证 Ed25519 签名", up.Date.Format("2006-01-02"))
 			}
 			renderIconSection(c, tinadecui.IconSparkles, fmt.Sprintf("新版本 v%s", up.Version), sub, nil, func() {

@@ -153,7 +153,7 @@ func TestVoiceHubAndClassworksEndToEnd(t *testing.T) {
 				http.Error(w, "missing token", http.StatusForbidden)
 				return
 			}
-			_, _ = w.Write([]byte(`{"value":"{\"homework\":{\"数学\":{\"content\":\"练习册 P12\"}}}"}`))
+			_, _ = w.Write([]byte(`{"value":"{\"attendance\":{\"present\":42},\"homework\":{\"数学\":{\"content\":\"练习册 P12\"}}}"}`))
 		case strings.HasPrefix(r.URL.Path, "/kv/classworks-data-") && r.Method == http.MethodPost:
 			if r.Header.Get("x-app-token") != "tok-demo-123" {
 				http.Error(w, "missing token", http.StatusForbidden)
@@ -251,8 +251,24 @@ func TestVoiceHubAndClassworksEndToEnd(t *testing.T) {
 		Action:   "save_hw",
 		Inputs:   map[string]string{"subject": "英语", "content": "背诵 Unit 3"},
 	})
-	if err != nil || !strings.Contains(saveRes.Toast, "云端") || !strings.Contains(savedBoard, "Unit 3") {
-		t.Fatalf("classworks save_hw failed: res=%+v saved=%q err=%v", saveRes, savedBoard, err)
+	if err != nil || !strings.Contains(saveRes.Toast, "云端") || !strings.Contains(savedBoard, "Unit 3") || !strings.Contains(savedBoard, "attendance") {
+		t.Fatalf("classworks save_hw failed or dropped attendance: res=%+v saved=%q err=%v", saveRes, savedBoard, err)
+	}
+
+	// Verify one-stop WebView login window opens targeting zerocat.dev/oauth.
+	openAuth, err := pCW.Runtime.HandleAction(plugin.ActionEvent{WidgetID: "homework_board", Action: "open_auth"})
+	if err != nil || openAuth.OpenWindow == nil || openAuth.OpenWindow.ID != "cw_auth" {
+		t.Fatalf("expected cw_auth window request, got: %+v err=%v", openAuth, err)
+	}
+	authNode, err := cwWin.RenderWindow(plugin.WindowContext{
+		PluginID: pCW.Manifest.ID,
+		WindowID: "cw_auth",
+		Width:    680,
+		Height:   540,
+		Config:   openAuth.OpenWindow.Config,
+	})
+	if err != nil || !hasWebViewURL(authNode, "https://zerocat.dev/oauth") {
+		t.Fatalf("expected embedded WebView for https://zerocat.dev/oauth in cw_auth, err=%v", err)
 	}
 }
 
