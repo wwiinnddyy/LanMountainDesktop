@@ -76,6 +76,10 @@ func (a *App) minimizeModeWindow(w *mygo.Window) {
 	if w == nil || w.IsDestroyed() {
 		return
 	}
+	if w == a.win {
+		a.cancelBoardBoundsSaveTimer()
+		a.captureBoardBoundsNow()
+	}
 	if w == a.desktopWin && a.BoardOpen() {
 		w.SetSkipTaskbar(true)
 	} else {
@@ -92,10 +96,13 @@ func (a *App) restoreAndFocusWindow(w *mygo.Window) {
 	if w == nil || w.IsDestroyed() {
 		return
 	}
+	w.Show()
 	if w.IsMinimized() {
 		w.Restore()
 	}
-	w.Show()
+	if w == a.win {
+		a.ensureBoardWindowOnScreen(w)
+	}
 	w.Focus()
 	a.applyTaskbarVisibility()
 	a.rebuildTrayMenu()

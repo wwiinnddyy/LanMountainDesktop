@@ -464,15 +464,13 @@ func (s *State) EnablePersistenceAt(dir string) error {
 		}
 		s.AlwaysOnTop = snap.AlwaysOnTop
 		s.BlockWinGestures = snap.BlockWinGestures
-		if snap.BoardBounds != nil && snap.BoardBounds.Width > 0 && snap.BoardBounds.Height > 0 {
+		if snap.BoardBounds != nil && isSaneBoardBounds(*snap.BoardBounds) {
 			b := *snap.BoardBounds
-			if b.Width < minBoardWidth {
-				b.Width = minBoardWidth
-			}
-			if b.Height < minBoardHeight {
-				b.Height = minBoardHeight
-			}
 			s.BoardBounds = &b
+		} else {
+			// Discard missing or poisoned (e.g. minimized -18286 / 160×28) bounds
+			// so Board Mode self-heals to centered defaults on launch.
+			s.BoardBounds = nil
 		}
 		if snap.BoardLayer != "" {
 			s.BoardLayer = ParseBoardLayer(snap.BoardLayer)

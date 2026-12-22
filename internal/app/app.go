@@ -905,19 +905,10 @@ func (a *App) closeAuxWindowsIfNoModeOpen() {
 // Users move it by long-pressing the bottom Dock bar and can pin it bottom / normal / top.
 func (a *App) OpenBoardMode() {
 	if a.BoardOpen() {
-		a.win.Show()
-		a.win.Focus()
+		a.restoreAndFocusWindow(a.win)
 		return
 	}
-	initW, initH := defaultBoardWidth, defaultBoardHeight
-	initX, initY, hasPos := 0, 0, false
-	if b := a.State.BoardBounds; b != nil && b.Width > 0 && b.Height > 0 {
-		initW = max(minBoardWidth, b.Width)
-		initH = max(minBoardHeight, b.Height)
-		if b.HasPos {
-			initX, initY, hasPos = b.X, b.Y, true
-		}
-	}
+	initX, initY, initW, initH, hasPos, recovered := resolveBoardInitialBounds(a.State.BoardBounds, mygo.Screen.Displays())
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:             appTitle + " · 看板",
 		Width:             initW,
@@ -935,8 +926,14 @@ func (a *App) OpenBoardMode() {
 	})
 	if hasPos {
 		w.SetBounds(mygo.Rectangle{X: initX, Y: initY, Width: initW, Height: initH})
+	} else {
+		w.Center()
 	}
 	a.win = w
+	if recovered {
+		a.captureBoardBoundsNow()
+		a.State.SaveLayout()
+	}
 	w.OnResize(func() {
 		a.markBoardResizing()
 		a.scheduleSaveBoardBounds()
@@ -951,10 +948,12 @@ func (a *App) OpenBoardMode() {
 		}
 	})
 	w.OnMinimize(func() {
+		a.cancelBoardBoundsSaveTimer()
 		w.SetSkipTaskbar(false)
 		a.rebuildTrayMenu()
 	})
 	w.OnRestore(func() {
+		a.ensureBoardWindowOnScreen(w)
 		a.applyTaskbarVisibility()
 		a.rebuildTrayMenu()
 	})
@@ -962,10 +961,7 @@ func (a *App) OpenBoardMode() {
 	a.applyTaskbarVisibility()
 	w.OnClosed(func() {
 		a.cancelBoardResizeAnim()
-		if a.boardBoundsSaveTimer != nil {
-			a.boardBoundsSaveTimer.Stop()
-			a.boardBoundsSaveTimer = nil
-		}
+		a.cancelBoardBoundsSaveTimer()
 		a.State.SaveLayout()
 		if a.win == w {
 			a.win = nil

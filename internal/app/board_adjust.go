@@ -151,28 +151,40 @@ func (a *App) captureBoardBoundsNow() {
 	if !a.BoardOpen() {
 		return
 	}
-	b := a.win.Bounds()
-	if b.Width <= 0 || b.Height <= 0 {
+	// Never overwrite saved floating bounds with OS minimized/maximized/fullscreen
+	// or hidden window geometry (Windows reports -32000/-18286 when minimized!).
+	if a.win.IsMinimized() || a.win.IsMaximized() || a.win.IsFullScreen() || !a.win.IsVisible() {
 		return
 	}
-	w := max(minBoardWidth, b.Width)
-	h := max(minBoardHeight, b.Height)
-	a.State.BoardBounds = &grid.WindowBounds{
+	b := a.win.Bounds()
+	cand := grid.WindowBounds{
 		X:      b.X,
 		Y:      b.Y,
-		Width:  w,
-		Height: h,
+		Width:  b.Width,
+		Height: b.Height,
 		HasPos: true,
 	}
+	if !isSaneBoardBounds(cand) {
+		return
+	}
+	if !isRectVisibleOnDisplays(b, mygo.Screen.Displays()) {
+		return
+	}
+	a.State.BoardBounds = &cand
 }
 
 func (a *App) scheduleSaveBoardBounds() {
-	a.captureBoardBoundsNow()
-	if a.boardBoundsSaveTimer != nil {
-		a.boardBoundsSaveTimer.Stop()
+	if !a.BoardOpen() || a.win.IsMinimized() || a.win.IsMaximized() || a.win.IsFullScreen() || !a.win.IsVisible() {
+		a.cancelBoardBoundsSaveTimer()
+		return
 	}
+	a.captureBoardBoundsNow()
+	a.cancelBoardBoundsSaveTimer()
 	a.boardBoundsSaveTimer = time.AfterFunc(320*time.Millisecond, func() {
 		mygo.RunOnMain(func() {
+			if !a.BoardOpen() || a.win.IsMinimized() || a.win.IsMaximized() || a.win.IsFullScreen() || !a.win.IsVisible() {
+				return
+			}
 			a.captureBoardBoundsNow()
 			a.State.SaveLayout()
 		})
