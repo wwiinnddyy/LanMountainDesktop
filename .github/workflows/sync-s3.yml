@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "要同步到雨云 S3 的 Release 标签（例如 v1.0.0-rc.1 或 v1.0.0）"
+        description: "要同步到雨云 S3 的 Release 标签（例如 v1.0.0-rc.5 或 v1.0.0）"
         required: true
         type: string
       channel:
@@ -20,6 +20,11 @@ on:
           - stable
           - rc
         default: auto
+      include_installers:
+        description: "同时同步安装包/便携包（.exe/.dmg/.deb/.rpm/.zip）；默认仅同步自动更新包 *.tar.gz/*.delta（省一半以上流量）"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,32 +40,39 @@ env:
   S3_PREFIX: updates
 
 jobs:
-  sync:
-    name: Mirror GitHub Release to Rainyun S3
+  prepare:
+    name: Resolve Release & Files
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      channel: ${{ steps.meta.outputs.channel }}
+      files: ${{ steps.meta.outputs.files }}
     steps:
-      - name: Resolve tag & channel
+      - name: Resolve tag, channel & file matrix
         id: meta
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
           EVENT_PRE: ${{ github.event.release.prerelease }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_CHANNEL: ${{ inputs.channel }}
+          INCLUDE_INSTALLERS: ${{ inputs.include_installers }}
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             TAG="${INPUT_TAG}"
             CH="${INPUT_CHANNEL:-auto}"
+            INC="${INCLUDE_INSTALLERS:-false}"
           else
             TAG="${EVENT_TAG}"
             CH="auto"
+            INC="false"
           fi
 
           if [[ -z "${TAG}" ]]; then
             echo "::error::Missing release tag"
             exit 1
           fi
-
           if [[ "${CH}" == "auto" ]]; then
             if [[ "${EVENT_PRE}" == "true" || "${TAG}" == *-* ]]; then
               CH="rc"
@@ -69,77 +81,151 @@ jobs:
             fi
           fi
 
+          # Default: mirror ONLY files actually fetched by mygo.Updater (*.tar.gz, *.delta).
+          # This cuts payload from ~153 MB down to ~67 MB (>56% smaller) and avoids wasting
+          # cross-border upload bandwidth on .dmg / .deb / .rpm / portable zips.
+          ASSETS_JSON=$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')
+          FILES_JSON=$(python3 - <<'PY' "${ASSETS_JSON}" "${INC}"
+          import json, sys
+          names = [line.strip() for line in sys.argv[1].splitlines() if line.strip()]
+          inc = sys.argv[2].lower() == "true"
+          skip = {"install.sh", "install.ps1", "SHA256SUMS.txt"}
+          chosen = []
+          for n in names:
+              if n.startswith("update-") and n.endswith(".json"):
+                  continue
+              if n in skip or n.startswith("PKGBUILD-"):
+                  continue
+              if inc or n.endswith(".tar.gz") or n.endswith(".delta"):
+                  chosen.append(n)
+          print(json.dumps(chosen))
+          PY
+          )
+
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "channel=${CH}" >> "$GITHUB_OUTPUT"
-          echo "Syncing ${TAG} -> s3://${S3_BUCKET}/${S3_PREFIX}/${CH}/"
+          echo "files=${FILES_JSON}" >> "$GITHUB_OUTPUT"
+          echo "Sync plan: ${TAG} -> s3://${S3_BUCKET}/${S3_PREFIX}/${CH}/"
+          echo "Files (${INC}): ${FILES_JSON}"
 
-      - name: Download release assets from GitHub
+  upload-files:
+    name: Upload (${{ matrix.file }})
+    needs: prepare
+    if: needs.prepare.outputs.files != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        file: ${{ fromJson(needs.prepare.outputs.files) }}
+    steps:
+      - name: Download single asset from GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.meta.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          FILE: ${{ matrix.file }}
         run: |
-          mkdir -p assets
-          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir assets
-          ls -lh assets/
+          mkdir -p asset
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern "${FILE}" --dir asset
+          ls -lh "asset/${FILE}"
 
-      - name: Configure AWS CLI for Rainyun S3
+      - name: Upload to Rainyun S3 (multipart parallel + skip-if-exists)
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ env.S3_REGION }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+          FILE: ${{ matrix.file }}
         run: |
           if [[ -z "${AWS_ACCESS_KEY_ID}" || -z "${AWS_SECRET_ACCESS_KEY}" ]]; then
             echo "::error::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY secrets are missing"
             exit 1
           fi
+
+          LOCAL_PATH="asset/${FILE}"
+          LOCAL_SIZE=$(stat -c%s "${LOCAL_PATH}")
+          PUBLIC_URL="https://${S3_BUCKET}.${S3_REGION}.rains3.com/${S3_PREFIX}/${CHANNEL}/${FILE}"
+          DEST="s3://${S3_BUCKET}/${S3_PREFIX}/${CHANNEL}/${FILE}"
+
+          # Skip re-upload if S3 already serves the exact same byte length (makes retries instant).
+          REMOTE_HEADERS=$(curl -sI --max-time 10 "${PUBLIC_URL}" || true)
+          REMOTE_CODE=$(echo "${REMOTE_HEADERS}" | awk 'NR==1{print $2}')
+          REMOTE_SIZE=$(echo "${REMOTE_HEADERS}" | awk 'tolower($1)=="content-length:"{print $2}' | tr -d '\r')
+          if [[ "${REMOTE_CODE}" == "200" && "${REMOTE_SIZE}" == "${LOCAL_SIZE}" ]]; then
+            echo "Already synced (${LOCAL_SIZE} bytes), skipping: ${FILE}"
+            exit 0
+          fi
+
+          # Tune AWS CLI for parallel multipart TCP streams over high-latency US <-> CN links.
           aws configure set default.region "${S3_REGION}"
           aws configure set default.s3.addressing_style virtual
+          aws configure set default.s3.multipart_threshold 5MB
+          aws configure set default.s3.multipart_chunksize 5MB
+          aws configure set default.s3.max_concurrent_requests 8
 
-      - name: Upload binaries & archives first
+          for attempt in 1 2 3; do
+            echo "[attempt ${attempt}/3] Uploading ${FILE} (${LOCAL_SIZE} bytes)..."
+            start_ts=$(date +%s)
+            if aws s3 cp "${LOCAL_PATH}" "${DEST}" \
+              --endpoint-url "${S3_ENDPOINT}" \
+              --only-show-errors; then
+              elapsed=$(( $(date +%s) - start_ts ))
+              echo "Uploaded ${FILE} in ${elapsed}s"
+              exit 0
+            fi
+            echo "::warning::Attempt ${attempt} failed for ${FILE}, retrying in 5s..."
+            sleep 5
+          done
+          echo "::error::Failed to upload ${FILE} after 3 attempts"
+          exit 1
+
+  publish-manifests:
+    name: Publish Manifests & Verify
+    needs: [prepare, upload-files]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download manifests & scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          mkdir -p manifests
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" \
+            --pattern "update-*.json" \
+            --pattern "SHA256SUMS.txt" \
+            --pattern "install.sh" \
+            --pattern "install.ps1" \
+            --dir manifests
+          ls -lh manifests/
+
+      - name: Upload manifests last (no-cache)
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: ${{ env.S3_REGION }}
-          CHANNEL: ${{ steps.meta.outputs.channel }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: |
+          aws configure set default.region "${S3_REGION}"
+          aws configure set default.s3.addressing_style virtual
           DEST="s3://${S3_BUCKET}/${S3_PREFIX}/${CHANNEL}"
-          for f in assets/*; do
+          for f in manifests/*; do
             name="$(basename "$f")"
-            case "${name}" in
-              update-*.json|install.sh|install.ps1|SHA256SUMS.txt)
-                continue
-                ;;
-            esac
-            echo "Uploading ${name}..."
+            echo "Publishing ${name} (no-cache)..."
             aws s3 cp "$f" "${DEST}/${name}" \
               --endpoint-url "${S3_ENDPOINT}" \
+              --cache-control "no-cache" \
               --only-show-errors
           done
 
-      - name: Upload manifests & scripts last (no-cache)
+      - name: Verify public HTTP 200 on manifests & archives
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: ${{ env.S3_REGION }}
-          CHANNEL: ${{ steps.meta.outputs.channel }}
-        run: |
-          DEST="s3://${S3_BUCKET}/${S3_PREFIX}/${CHANNEL}"
-          for f in assets/update-*.json assets/install.sh assets/install.ps1 assets/SHA256SUMS.txt; do
-            if [[ -f "$f" ]]; then
-              name="$(basename "$f")"
-              echo "Publishing ${name} (no-cache)..."
-              aws s3 cp "$f" "${DEST}/${name}" \
-                --endpoint-url "${S3_ENDPOINT}" \
-                --cache-control "no-cache" \
-                --only-show-errors
-            fi
-          done
-
-      - name: Verify public read endpoint
-        env:
-          CHANNEL: ${{ steps.meta.outputs.channel }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+          FILES_JSON: ${{ needs.prepare.outputs.files }}
         run: |
           BASE="https://${S3_BUCKET}.${S3_REGION}.rains3.com/${S3_PREFIX}/${CHANNEL}"
-          for f in assets/update-*.json assets/SHA256SUMS.txt; do
+          for f in manifests/update-*.json manifests/SHA256SUMS.txt; do
             if [[ -f "$f" ]]; then
               name="$(basename "$f")"
               code=$(curl -s -o /dev/null -w "%{http_code}" "${BASE}/${name}")
@@ -148,5 +234,13 @@ jobs:
                 echo "::error::Public mirror check failed for ${name} (HTTP ${code})"
                 exit 1
               fi
+            fi
+          done
+          for name in $(python3 -c 'import json,sys; print("\n".join(json.loads(sys.argv[1])))' "${FILES_JSON}"); do
+            code=$(curl -sI -o /dev/null -w "%{http_code}" "${BASE}/${name}")
+            echo "HEAD ${BASE}/${name} -> HTTP ${code}"
+            if [[ "${code}" != "200" ]]; then
+              echo "::error::Public archive check failed for ${name} (HTTP ${code})"
+              exit 1
             fi
           done
