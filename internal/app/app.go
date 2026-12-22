@@ -61,6 +61,13 @@ type App struct {
 	feedbackNoticeWarn   bool
 	tplTargetMode        string // "" (auto active mode), "desktop", or "board"
 	tplPendingID         grid.TemplateID
+	oobeWin              *mygo.Window
+	oobeStepSig          *ui.Signal[int]
+	oobeRevSig           *ui.Signal[int]
+	oobeDesktopTpl       grid.TemplateID
+	oobeBoardTpl         grid.TemplateID
+	oobeStartMode        string // "board" (default) or "desktop"
+	oobeArt              *oobeArtState
 	win               *mygo.Window
 	settingsWin       *mygo.Window
 	widgetSettingsWin *mygo.Window
@@ -1013,6 +1020,10 @@ func (a *App) applyWindowAppearance() {
 		a.widgetLibWin.SetWindowButtonsTheme(src)
 		a.widgetLibWin.SetAlwaysOnTop(auxTop)
 	}
+	if a.oobeWin != nil && !a.oobeWin.IsDestroyed() {
+		a.oobeWin.SetVibrancy(boardVib)
+		a.oobeWin.SetWindowButtonsTheme(src)
+	}
 	for _, st := range a.pluginWindows {
 		if st.win != nil && !st.win.IsDestroyed() {
 			st.win.SetVibrancy(boardVib)
@@ -1043,6 +1054,10 @@ func (a *App) Run() error {
 	mygo.App.OnReady(func() {
 		_ = mygo.App.Dock.SetIcon(resources.IconPNG)
 		a.InitPlugins()
+		if !a.State.OOBECompleted {
+			a.OpenOOBEWindow()
+			return
+		}
 		a.OpenBoardMode()
 	})
 	err := mygo.App.Run()

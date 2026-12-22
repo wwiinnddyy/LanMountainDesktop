@@ -444,7 +444,15 @@ func (a *App) renderUpdatesSettingsPage(c *ui.Context) {
 					s.FontSize(t.Type.Meta),
 					s.TextColor(t.TextMuted),
 				))
-				ui.Row().Style(s.Of(s.Gap(8), s.NoShrink(true))).Children(func() {
+				ui.Row().Style(s.Of(s.Gap(8), s.NoShrink(true), s.Wrap(true))).Children(func() {
+					tinadecui.ButtonWith(c, i18n.T("oobe.reopen"), tinadecui.ButtonOptions{
+						Variant: tinadecui.ButtonSecondary,
+						Size:    tinadecui.SizeSM,
+						Icon:    tinadecui.IconSparkles,
+						OnClick: func() {
+							a.OpenOOBEWindow()
+						},
+					})
 					tinadecui.ButtonWith(c, i18n.T("updates.releases.btn"), tinadecui.ButtonOptions{
 						Variant: tinadecui.ButtonSecondary,
 						Size:    tinadecui.SizeSM,

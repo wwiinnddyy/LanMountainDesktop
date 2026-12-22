@@ -101,6 +101,7 @@ type Snapshot struct {
 	DisabledPlugins    []string         `json:"disabledPlugins,omitempty"`
 	ReceivePrereleases bool             `json:"receivePrereleases,omitempty"`
 	Language           string           `json:"language,omitempty"` // "auto", "zh-Hans", "zh-Hant", "en", "ja"
+	OOBECompleted      bool             `json:"oobeCompleted,omitempty"`
 }
 
 // DefaultLayoutPath returns the OS-appropriate config file path for 阑山桌面.

@@ -264,6 +264,7 @@ type State struct {
 	DisabledPlugins    []string
 	ReceivePrereleases bool
 	Language           string // "auto", "zh-Hans", "zh-Hant", "en", "ja"
+	OOBECompleted      bool
 	SurfaceMaterial    tinadecui.SurfaceMaterial
 	BodyFontSize       float32
 	ToastMessage       string
@@ -505,6 +506,10 @@ func (s *State) EnablePersistenceAt(dir string) error {
 		}
 		s.ReceivePrereleases = snap.ReceivePrereleases
 		s.Language = i18n.NormalizePreference(snap.Language)
+		// Existing layout.json files belong to returning users — never nag them with OOBE on upgrade.
+		s.OOBECompleted = true
+	} else if os.IsNotExist(snapErr) {
+		s.OOBECompleted = false
 	}
 
 	lay := s.CurrentLayout()
@@ -703,6 +708,7 @@ func (s *State) SaveLayout() {
 		DisabledPlugins:    s.DisabledPlugins,
 		ReceivePrereleases: s.ReceivePrereleases,
 		Language:           s.Language,
+		OOBECompleted:      s.OOBECompleted,
 	})
 }
 
