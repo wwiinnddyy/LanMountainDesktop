@@ -515,6 +515,18 @@ func (s *State) EnablePersistenceAt(dir string) error {
 	} else if snapErr == nil && os.IsNotExist(err) {
 		s.applyLoadedDesktopLayout(lay, snap.Slots, snap.DesktopPageCount)
 		s.SaveDesktopLayout()
+	} else if os.IsNotExist(snapErr) && os.IsNotExist(err) {
+		// Fresh first launch: populate Desktop Mode with the responsive "日常全能" template
+		// using the real usable grid height (excluding status bar + Dock reserve).
+		deskH := max(float32(300), defaultCanvasH-s.StatusBarHeight()-s.DockReserveHeight())
+		deskLay := s.Grid.ComputeLayout(defaultCanvasW, deskH)
+		if tpl, ok := grid.LookupTemplate(grid.TemplateBalanced); ok {
+			slots, pc := grid.BuildTemplateSlots(tpl, deskLay, "", true)
+			s.Slots = slots
+			s.DesktopPageCount = pc
+			s.DesktopPage = 0
+		}
+		s.SaveDesktopLayout()
 	}
 
 	// 2. Board Mode loads strictly from board.json — NEVER copies Desktop Mode Page 0!
@@ -527,6 +539,21 @@ func (s *State) EnablePersistenceAt(dir string) error {
 			s.applyLoadedBoardLayout(lay, snap.BoardSlots)
 		} else {
 			s.BoardSlots = []grid.Slot{}
+		}
+		s.SaveBoardLayout()
+	} else if os.IsNotExist(snapErr) && os.IsNotExist(err) {
+		// Fresh first launch: populate Board Mode with the responsive "极简专注" template
+		// using the real usable board grid height (excluding status bar + Dock reserve).
+		bw := float32(defaultBoardWidth)
+		bh := max(float32(220), float32(defaultBoardHeight)-s.StatusBarHeight()-s.DockReserveHeight())
+		if s.BoardBounds != nil && s.BoardBounds.Width > 0 && s.BoardBounds.Height > 0 {
+			bw = float32(max(minBoardWidth, s.BoardBounds.Width))
+			bh = max(float32(220), float32(max(minBoardHeight, s.BoardBounds.Height))-s.StatusBarHeight()-s.DockReserveHeight())
+		}
+		boardLay := s.Grid.ComputeLayout(bw, bh)
+		if tpl, ok := grid.LookupTemplate(grid.TemplateMinimal); ok {
+			slots, _ := grid.BuildTemplateSlots(tpl, boardLay, "board-", false)
+			s.BoardSlots = slots
 		}
 		s.SaveBoardLayout()
 	}
@@ -854,21 +881,87 @@ func (s *State) ApplyPreset(p grid.Preset) {
 	s.SaveLayout()
 }
 
-// ResetGrid restores default grid parameters and starter slots for both modes.
+// ResetGrid restores default grid parameters and applies the default starter
+// templates independently to Desktop Mode (日常全能) and Board Mode (极简专注).
 func (s *State) ResetGrid() {
 	s.Grid = grid.DefaultConfig()
-	lay := s.CurrentLayout()
-	defaults := lay.Reflow(grid.DefaultSlots())
-	s.Slots = defaults
-	s.BoardSlots = cloneSlotsWithPrefix(defaults, "board-")
-	s.DesktopPageCount = 1
+	deskH := max(float32(300), max(defaultCanvasH, s.CanvasH)-s.StatusBarHeight()-s.DockReserveHeight())
+	deskLay := s.Grid.ComputeLayout(max(defaultCanvasW, s.CanvasW), deskH)
+	if tpl, ok := grid.LookupTemplate(grid.TemplateBalanced); ok {
+		slots, pc := grid.BuildTemplateSlots(tpl, deskLay, "", true)
+		s.Slots = slots
+		s.DesktopPageCount = pc
+	} else {
+		s.Slots = deskLay.Reflow(grid.DefaultSlots())
+		s.DesktopPageCount = 1
+	}
 	s.DesktopPage = 0
+
+	bw := float32(defaultBoardWidth)
+	bh := max(float32(220), float32(defaultBoardHeight)-s.StatusBarHeight()-s.DockReserveHeight())
+	if s.BoardBounds != nil && s.BoardBounds.Width > 0 && s.BoardBounds.Height > 0 {
+		bw = float32(max(minBoardWidth, s.BoardBounds.Width))
+		bh = max(float32(220), float32(max(minBoardHeight, s.BoardBounds.Height))-s.StatusBarHeight()-s.DockReserveHeight())
+	}
+	boardLay := s.Grid.ComputeLayout(bw, bh)
+	if tpl, ok := grid.LookupTemplate(grid.TemplateMinimal); ok {
+		slots, _ := grid.BuildTemplateSlots(tpl, boardLay, "board-", false)
+		s.BoardSlots = slots
+	} else {
+		s.BoardSlots = []grid.Slot{}
+	}
+
 	s.nextSlotSeq = s.computeNextSeq()
 	s.nextItemSeq = s.computeNextItemSeq()
 	s.SelectedSlotID = ""
 	s.Drag = DragState{}
-	s.ToastMessage = "已恢复默认网格与占位插槽"
+	s.ToastMessage = "已恢复默认网格与开箱模板"
 	s.SaveLayout()
+}
+
+// ApplyLayoutTemplate resolves template id dynamically onto the target mode's
+// live 1:1 grid dimensions and replaces ONLY that mode's layout cleanly.
+func (s *State) ApplyLayoutTemplate(id grid.TemplateID, isDesktop bool, canvasW, canvasH float32) bool {
+	tpl, ok := grid.LookupTemplate(id)
+	if !ok {
+		return false
+	}
+	if canvasW <= 0 {
+		if isDesktop {
+			canvasW = defaultCanvasW
+		} else {
+			canvasW = float32(defaultBoardWidth)
+		}
+	}
+	if canvasH <= 0 {
+		if isDesktop {
+			canvasH = defaultCanvasH
+		} else {
+			canvasH = float32(defaultBoardHeight) - defaultDockHeight
+		}
+	}
+	lay := s.Grid.ComputeLayout(canvasW, canvasH)
+	if isDesktop {
+		slots, pc := grid.BuildTemplateSlots(tpl, lay, "", true)
+		s.Slots = slots
+		s.DesktopPageCount = pc
+		s.DesktopPage = 0
+		s.SaveDesktopLayout()
+	} else {
+		slots, _ := grid.BuildTemplateSlots(tpl, lay, "board-", false)
+		s.BoardSlots = slots
+		s.SaveBoardLayout()
+	}
+	s.nextSlotSeq = s.computeNextSeq()
+	s.nextItemSeq = s.computeNextItemSeq()
+	s.SelectedSlotID = ""
+	s.Drag = DragState{}
+	targetLbl := i18n.T("tpl.target.board")
+	if isDesktop {
+		targetLbl = i18n.T("tpl.target.desktop")
+	}
+	s.ToastMessage = fmt.Sprintf(i18n.T("tpl.applied"), i18n.T(tpl.NameKey), targetLbl)
+	return true
 }
 
 // ClearSlots removes every placeholder slot from the Desktop Mode canvas.

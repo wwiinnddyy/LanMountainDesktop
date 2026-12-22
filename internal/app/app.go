@@ -59,6 +59,8 @@ type App struct {
 	feedbackShowDiag     bool
 	feedbackNotice       string
 	feedbackNoticeWarn   bool
+	tplTargetMode        string // "" (auto active mode), "desktop", or "board"
+	tplPendingID         grid.TemplateID
 	win               *mygo.Window
 	settingsWin       *mygo.Window
 	widgetSettingsWin *mygo.Window

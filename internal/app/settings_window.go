@@ -500,6 +500,8 @@ func (a *App) renderGridSettingsPage(c *ui.Context) {
 		})
 	})
 
+	a.renderTemplatesSettingsCard(c)
+
 	renderIconSection(c, tinadecui.IconRefresh, i18n.T("grid.reset.title"), i18n.T("grid.reset.sub"), func() {
 		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.NoShrink(true))).Children(func() {
 			tinadecui.ButtonWith(c, i18n.T("grid.reset.btn"), tinadecui.ButtonOptions{
