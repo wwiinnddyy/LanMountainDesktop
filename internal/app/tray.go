@@ -19,6 +19,21 @@ func shouldSkipTaskbar(hidePref, isMinimized bool) bool {
 	return hidePref && !isMinimized
 }
 
+// shouldSkipDesktopTaskbar controls whether Desktop Mode hides its taskbar icon.
+//   - While Board Mode is open, Desktop Mode stays hidden from the taskbar because
+//     users can always re-enter Desktop Mode from Board Mode (or the tray).
+//   - In Desktop-only mode (no Board Mode), minimizing ALWAYS keeps the taskbar
+//     icon visible so users can easily restore or completely quit the app.
+func shouldSkipDesktopTaskbar(hidePref, boardOpen, desktopMinimized bool) bool {
+	if boardOpen {
+		return true
+	}
+	if desktopMinimized {
+		return false
+	}
+	return hidePref
+}
+
 // resolveCloseAction reports whether closing a mode window should minimize it
 // instead of destroying it.
 func resolveCloseAction(closeToMin, quitting, forceClose bool) (minimize bool) {
@@ -27,23 +42,26 @@ func resolveCloseAction(closeToMin, quitting, forceClose bool) (minimize bool) {
 
 func (a *App) applyTaskbarVisibility() {
 	hidePref := a.State.HideTaskbarIcon
-	anyMinimized := false
-	if a.BoardOpen() {
+	boardOpen := a.BoardOpen()
+	anyTaskbarVisible := false
+	if boardOpen {
 		min := a.win.IsMinimized()
-		if min {
-			anyMinimized = true
+		skip := shouldSkipTaskbar(hidePref, min)
+		a.win.SetSkipTaskbar(skip)
+		if !skip {
+			anyTaskbarVisible = true
 		}
-		a.win.SetSkipTaskbar(shouldSkipTaskbar(hidePref, min))
 	}
 	if a.DesktopOpen() {
 		min := a.desktopWin.IsMinimized()
-		if min {
-			anyMinimized = true
+		skip := shouldSkipDesktopTaskbar(hidePref, boardOpen, min)
+		a.desktopWin.SetSkipTaskbar(skip)
+		if !skip {
+			anyTaskbarVisible = true
 		}
-		a.desktopWin.SetSkipTaskbar(shouldSkipTaskbar(hidePref, min))
 	}
 	if runtime.GOOS == "darwin" {
-		if hidePref && !anyMinimized {
+		if hidePref && !anyTaskbarVisible {
 			mygo.App.Dock.Hide()
 		} else {
 			mygo.App.Dock.Show()
@@ -51,15 +69,20 @@ func (a *App) applyTaskbarVisibility() {
 	}
 }
 
-// minimizeModeWindow ensures the taskbar icon is visible before minimizing so
-// the user can always find and restore the minimized window.
+// minimizeModeWindow keeps Desktop Mode off the taskbar while Board Mode is open
+// (since Board can re-enter Desktop), and otherwise guarantees the taskbar icon
+// appears so users never lose access to the app.
 func (a *App) minimizeModeWindow(w *mygo.Window) {
 	if w == nil || w.IsDestroyed() {
 		return
 	}
-	w.SetSkipTaskbar(false)
-	if runtime.GOOS == "darwin" {
-		mygo.App.Dock.Show()
+	if w == a.desktopWin && a.BoardOpen() {
+		w.SetSkipTaskbar(true)
+	} else {
+		w.SetSkipTaskbar(false)
+		if runtime.GOOS == "darwin" {
+			mygo.App.Dock.Show()
+		}
 	}
 	w.Minimize()
 	a.rebuildTrayMenu()

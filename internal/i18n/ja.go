@@ -27,8 +27,6 @@ var jaMessages = map[string]string{
 	"nav.appearance.sub": "テーマ · 素材 · 言語",
 	"nav.plugins":        "プラグイン",
 	"nav.plugins.sub":    "インポート · JS · Wasm",
-	"nav.slot":           "選択中のスロット",
-	"nav.slot.sub":       "位置 · サイズ · 重ね",
 	"nav.updates":        "情報と更新",
 	"nav.updates.sub":    "バージョン · 自動更新",
 

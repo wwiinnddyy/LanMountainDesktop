@@ -250,7 +250,6 @@ func (a *App) ensureSignals() {
 		SettingsSectionAppearance: ui.NewScrollState(),
 		SettingsSectionPlugins:    ui.NewScrollState(),
 		SettingsSectionUpdates:    ui.NewScrollState(),
-		SettingsSectionSlot:       ui.NewScrollState(),
 	}
 	a.sliderSigs = map[string]*ui.Signal[float64]{}
 	a.syncSliderSigs()
@@ -971,6 +970,7 @@ func (a *App) OpenBoardMode() {
 		if a.win == w {
 			a.win = nil
 		}
+		a.applyTaskbarVisibility()
 		a.closeAuxWindowsIfNoModeOpen()
 	})
 	a.syncAll()
@@ -1013,7 +1013,11 @@ func (a *App) OpenDesktopMode() {
 		}
 	})
 	w.OnMinimize(func() {
-		w.SetSkipTaskbar(false)
+		if a.BoardOpen() {
+			w.SetSkipTaskbar(true)
+		} else {
+			w.SetSkipTaskbar(false)
+		}
 		a.rebuildTrayMenu()
 	})
 	w.OnRestore(func() {
@@ -1029,6 +1033,7 @@ func (a *App) OpenDesktopMode() {
 		if a.desktopOpenSig != nil {
 			a.desktopOpenSig.Set(false)
 		}
+		a.applyTaskbarVisibility()
 		a.closeAuxWindowsIfNoModeOpen()
 		a.syncAll()
 	})

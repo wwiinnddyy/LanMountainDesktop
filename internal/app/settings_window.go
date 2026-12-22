@@ -200,7 +200,6 @@ func (a *App) SettingsView() {
 							{SettingsSectionWeather, i18n.T("nav.weather"), i18n.T("nav.weather.sub"), iconPartly},
 							{SettingsSectionAppearance, i18n.T("nav.appearance"), i18n.T("nav.appearance.sub"), tinadecui.IconPalette},
 							{SettingsSectionPlugins, i18n.T("nav.plugins"), i18n.T("nav.plugins.sub"), tinadecui.IconPackage},
-							{SettingsSectionSlot, i18n.T("nav.slot"), i18n.T("nav.slot.sub"), tinadecui.IconLayers},
 							{SettingsSectionUpdates, i18n.T("nav.updates"), i18n.T("nav.updates.sub"), tinadecui.IconDownload},
 						}
 
@@ -362,8 +361,6 @@ func (a *App) renderSettingsMain(c *ui.Context, sec string) {
 								a.renderWeatherSettingsPage(c)
 							case SettingsSectionPlugins:
 								a.renderPluginsSettingsPage(c)
-							case SettingsSectionSlot:
-								a.renderSlotSettingsPage(c)
 							case SettingsSectionUpdates:
 								a.renderUpdatesSettingsPage(c)
 							case SettingsSectionAppearance:

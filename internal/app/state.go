@@ -173,7 +173,6 @@ const (
 	SettingsSectionAppearance = "appearance"
 	SettingsSectionPlugins    = "plugins"
 	SettingsSectionUpdates    = "updates"
-	SettingsSectionSlot       = "slot"
 )
 
 // FlyingCardState animates a detached card flying smoothly from the expanded

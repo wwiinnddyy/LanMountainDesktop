@@ -27,8 +27,6 @@ var enMessages = map[string]string{
 	"nav.appearance.sub": "Theme · Material · Language",
 	"nav.plugins":        "Plugins",
 	"nav.plugins.sub":    "Import · JS · Wasm",
-	"nav.slot":           "Selected Slot",
-	"nav.slot.sub":       "Position · Span · Stack",
 	"nav.updates":        "About & Updates",
 	"nav.updates.sub":    "Version · Auto-Update",
 

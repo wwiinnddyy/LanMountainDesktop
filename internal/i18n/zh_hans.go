@@ -29,8 +29,6 @@ var zhHansMessages = map[string]string{
 	"nav.appearance.sub": "主题 · 材质 · 语言",
 	"nav.plugins":        "插件",
 	"nav.plugins.sub":    "导入 · JS · Wasm",
-	"nav.slot":           "桌面插槽",
-	"nav.slot.sub":       "位置 · 跨度 · 叠层",
 	"nav.updates":        "关于与更新",
 	"nav.updates.sub":    "版本 · 自动更新",
 

@@ -20,6 +20,19 @@ func TestTaskbarVisibilityAndCloseToMinimizeRules(t *testing.T) {
 		t.Fatal("expected window visible in taskbar when HideTaskbarIcon=false")
 	}
 
+	// Desktop Mode taskbar visibility rules:
+	// - While Board Mode is open, Desktop Mode MUST stay hidden from taskbar.
+	if !shouldSkipDesktopTaskbar(false, true, false) || !shouldSkipDesktopTaskbar(false, true, true) || !shouldSkipDesktopTaskbar(true, true, true) {
+		t.Fatal("expected Desktop Mode hidden from taskbar whenever Board Mode is open")
+	}
+	// - In Desktop-only mode (no Board), minimizing MUST show taskbar icon even if HideTaskbarIcon=true.
+	if shouldSkipDesktopTaskbar(true, false, true) || shouldSkipDesktopTaskbar(false, false, true) {
+		t.Fatal("expected Desktop-only minimized window visible in taskbar so user can restore/quit")
+	}
+	if !shouldSkipDesktopTaskbar(true, false, false) || shouldSkipDesktopTaskbar(false, false, false) {
+		t.Fatal("expected active Desktop-only window to respect HideTaskbarIcon preference")
+	}
+
 	// Close button minimizes only when CloseToMinimize is enabled and app is not quitting.
 	if !resolveCloseAction(true, false, false) {
 		t.Fatal("expected close button to minimize when CloseToMinimize=true and not quitting")

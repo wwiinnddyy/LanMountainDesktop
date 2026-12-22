@@ -27,8 +27,6 @@ var zhHantMessages = map[string]string{
 	"nav.appearance.sub": "主題 · 材質 · 語言",
 	"nav.plugins":        "外掛",
 	"nav.plugins.sub":    "匯入 · JS · Wasm",
-	"nav.slot":           "桌面插槽",
-	"nav.slot.sub":       "位置 · 跨度 · 疊層",
 	"nav.updates":        "關於與更新",
 	"nav.updates.sub":    "版本 · 自動更新",
 
