@@ -124,23 +124,42 @@ func NewJSRuntime(p *LoadedPlugin) (Runtime, error) {
 		hooks.OpenURL(u)
 		return true
 	})
-	_ = host.Set("httpGet", func(rawURL string, opts ...map[string]string) map[string]any {
+	doHTTP := func(method, rawURL string, headers map[string]string, bodyStr string) map[string]any {
 		u := strings.TrimSpace(rawURL)
 		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 			return map[string]any{"status": 0, "body": "", "error": "only http/https URLs are supported"}
 		}
+		m := strings.ToUpper(strings.TrimSpace(method))
+		if m == "" {
+			m = http.MethodGet
+		}
+		switch m {
+		case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		default:
+			return map[string]any{"status": 0, "body": "", "error": "unsupported HTTP method: " + m}
+		}
+		var bodyReader io.Reader
+		if bodyStr != "" && m != http.MethodGet {
+			bodyReader = strings.NewReader(bodyStr)
+		}
 		client := &http.Client{Timeout: jsHTTPTimeout}
-		req, rErr := http.NewRequest(http.MethodGet, u, nil)
+		req, rErr := http.NewRequest(m, u, bodyReader)
 		if rErr != nil {
 			return map[string]any{"status": 0, "body": "", "error": rErr.Error()}
 		}
 		req.Header.Set("User-Agent", "LanMountainDesktop-Plugin")
-		if len(opts) > 0 && opts[0] != nil {
-			for k, v := range opts[0] {
-				if strings.TrimSpace(k) != "" && v != "" {
-					req.Header.Set(k, v)
+		hasCT := false
+		for k, v := range headers {
+			kk := strings.TrimSpace(k)
+			if kk != "" && v != "" {
+				req.Header.Set(kk, v)
+				if strings.EqualFold(kk, "Content-Type") {
+					hasCT = true
 				}
 			}
+		}
+		if bodyReader != nil && !hasCT {
+			req.Header.Set("Content-Type", "application/json")
 		}
 		resp, dErr := client.Do(req)
 		if dErr != nil {
@@ -152,6 +171,33 @@ func NewJSRuntime(p *LoadedPlugin) (Runtime, error) {
 			return map[string]any{"status": resp.StatusCode, "body": "", "error": readErr.Error()}
 		}
 		return map[string]any{"status": resp.StatusCode, "body": string(body), "error": ""}
+	}
+
+	_ = host.Set("httpGet", func(rawURL string, opts ...map[string]string) map[string]any {
+		var hdrs map[string]string
+		if len(opts) > 0 {
+			hdrs = opts[0]
+		}
+		return doHTTP(http.MethodGet, rawURL, hdrs, "")
+	})
+	_ = host.Set("httpRequest", func(opts map[string]any) map[string]any {
+		if opts == nil {
+			return map[string]any{"status": 0, "body": "", "error": "missing request options"}
+		}
+		method, _ := opts["method"].(string)
+		rawURL, _ := opts["url"].(string)
+		bodyStr, _ := opts["body"].(string)
+		hdrs := map[string]string{}
+		if rawHdrs, ok := opts["headers"].(map[string]any); ok {
+			for k, v := range rawHdrs {
+				if sv, ok := v.(string); ok {
+					hdrs[k] = sv
+				}
+			}
+		} else if rawHdrs, ok := opts["headers"].(map[string]string); ok {
+			hdrs = rawHdrs
+		}
+		return doHTTP(method, rawURL, hdrs, bodyStr)
 	})
 
 	storageObj := vm.NewObject()

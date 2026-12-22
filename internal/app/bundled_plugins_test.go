@@ -1,7 +1,10 @@
 package app
 
 import (
+	"encoding/json"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,5 +131,127 @@ func TestRebuiltPluginsEndToEnd(t *testing.T) {
 		if !tt.HasText(must) {
 			t.Fatalf("expected %q rendered on DesktopView", must)
 		}
+	}
+}
+
+func TestVoiceHubAndClassworksEndToEnd(t *testing.T) {
+	var savedBoard string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/songs/public" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`[{"playDate":"2026-12-22","sequence":1,"song":{"title":"晴天","artist":"周杰伦","requester":"小李","voteCount":42}}]`))
+		case r.URL.Path == "/apps/auth/token" && r.Method == http.MethodPost:
+			var req map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req["namespace"] != "class-1" || req["password"] != "secret" {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"token":"tok-demo-123"}`))
+		case strings.HasPrefix(r.URL.Path, "/kv/classworks-data-") && r.Method == http.MethodGet:
+			if r.Header.Get("x-app-token") != "tok-demo-123" {
+				http.Error(w, "missing token", http.StatusForbidden)
+				return
+			}
+			_, _ = w.Write([]byte(`{"value":"{\"homework\":{\"数学\":{\"content\":\"练习册 P12\"}}}"}`))
+		case strings.HasPrefix(r.URL.Path, "/kv/classworks-data-") && r.Method == http.MethodPost:
+			if r.Header.Get("x-app-token") != "tok-demo-123" {
+				http.Error(w, "missing token", http.StatusForbidden)
+				return
+			}
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			b, _ := json.Marshal(body)
+			savedBoard = string(b)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	plugRoot := t.TempDir()
+	mgr := plugin.NewManager(plugRoot, nil)
+	mgr.RegisterRuntime(plugin.RuntimeJS, plugin.NewJSRuntime)
+	for _, dir := range []string{"voicehub", "classworks"} {
+		src := filepath.Join("..", "..", "examples", "plugins", dir)
+		if _, err := mgr.InstallFromDir(src); err != nil {
+			t.Fatalf("InstallFromDir(%s) failed: %v", dir, err)
+		}
+	}
+	if err := mgr.Scan(); err != nil {
+		t.Fatalf("Scan failed: %v", err)
+	}
+	defer mgr.CloseAll()
+
+	byID := map[string]*plugin.LoadedPlugin{}
+	for _, p := range mgr.Plugins() {
+		if p.Runtime == nil {
+			t.Fatalf("plugin %s failed to load: %s", p.Manifest.ID, p.LoadErr)
+		}
+		byID[p.Manifest.ID] = p
+	}
+
+	// 1. VoiceHub: fetch public schedule + render widget + song detail window.
+	pVH := byID["com.voicehub.landesktop"]
+	rVH, err := pVH.Runtime.HandleAction(plugin.ActionEvent{
+		WidgetID: "voicehub_playlist",
+		Action:   "refresh",
+		Config:   map[string]string{"apiUrl": srv.URL + "/api/songs/public"},
+	})
+	if err != nil || !rVH.RefreshWidgets || !strings.Contains(rVH.Toast, "1") {
+		t.Fatalf("voicehub refresh failed: res=%+v err=%v", rVH, err)
+	}
+	vhNode, err := pVH.Runtime.Render(plugin.RenderContext{
+		PluginID: pVH.Manifest.ID, WidgetID: "voicehub_playlist", Width: 320, Height: 420,
+	})
+	if err != nil || !strings.Contains(nodeTextDump(vhNode), "晴天") || !strings.Contains(nodeTextDump(vhNode), "小李") {
+		t.Fatalf("unexpected voicehub widget render: err=%v text=%q", err, nodeTextDump(vhNode))
+	}
+	openSong, err := pVH.Runtime.HandleAction(plugin.ActionEvent{WidgetID: "voicehub_playlist", Action: "open_song", Payload: "0"})
+	if err != nil || openSong.OpenWindow == nil || openSong.OpenWindow.Config["title"] != "晴天" {
+		t.Fatalf("unexpected open_song result: %+v err=%v", openSong, err)
+	}
+
+	// 2. Classworks: login via POST, verify password is NOT saved to storage, fetch string-wrapped KV, save edit via POST.
+	pCW := byID["com.lanmountain.classworks"]
+	cwWin := pCW.Runtime.(plugin.WindowRuntime)
+	loginRes, err := cwWin.HandleWindowAction(plugin.WindowActionEvent{
+		WindowID: "cw_auth",
+		Action:   "login",
+		Inputs: map[string]string{
+			"namespace": "class-1",
+			"password":  "secret",
+			"appId":     "demo-app",
+			"baseUrl":   srv.URL,
+		},
+	})
+	if err != nil || !loginRes.RefreshWidgets || loginRes.CloseWindow != "cw_auth" || !strings.Contains(loginRes.Toast, "1") {
+		t.Fatalf("classworks login failed: res=%+v err=%v", loginRes, err)
+	}
+
+	// Verify plaintext password is never persisted in plugin .storage.json.
+	storeRaw, err := os.ReadFile(filepath.Join(pCW.Dir, ".storage.json"))
+	if err != nil {
+		t.Fatalf("expected classworks .storage.json created: %v", err)
+	}
+	if strings.Contains(string(storeRaw), `"secret"`) {
+		t.Fatal("security bug: plaintext password must NOT be persisted in .storage.json")
+	}
+
+	cwNode, err := pCW.Runtime.Render(plugin.RenderContext{
+		PluginID: pCW.Manifest.ID, WidgetID: "homework_board", Width: 320, Height: 420,
+	})
+	if err != nil || !strings.Contains(nodeTextDump(cwNode), "数学") || !strings.Contains(nodeTextDump(cwNode), "练习册 P12") {
+		t.Fatalf("unexpected classworks board render: err=%v text=%q", err, nodeTextDump(cwNode))
+	}
+
+	saveRes, err := cwWin.HandleWindowAction(plugin.WindowActionEvent{
+		WindowID: "cw_edit",
+		Action:   "save_hw",
+		Inputs:   map[string]string{"subject": "英语", "content": "背诵 Unit 3"},
+	})
+	if err != nil || !strings.Contains(saveRes.Toast, "云端") || !strings.Contains(savedBoard, "Unit 3") {
+		t.Fatalf("classworks save_hw failed: res=%+v saved=%q err=%v", saveRes, savedBoard, err)
 	}
 }

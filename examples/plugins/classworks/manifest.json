@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 1,
+  "id": "com.lanmountain.classworks",
+  "name": "Classworks 作业",
+  "version": "1.0.0",
+  "author": "Classworks4LanDesktop",
+  "description": "同步并展示班级每日作业板，支持独立账号登录窗口、离线缓存、作业详情与云端编辑回写。",
+  "runtime": "js",
+  "entry": "main.js",
+  "widgets": [
+    {
+      "id": "homework_board",
+      "name": "班级作业",
+      "category": "info",
+      "summary": "同步每日科目作业清单，点击「登录」配置班级同步，支持查看与新增作业",
+      "icon": "layers",
+      "proportional": false,
+      "refreshSeconds": 600,
+      "variants": [
+        { "colSpan": 3, "rowSpan": 4, "label": "3×4", "description": "标准作业板卡片" }
+      ],
+      "settingsSchema": [
+        { "key": "title", "label": "卡片标题", "type": "text", "default": "班级作业" },
+        { "key": "kvBaseUrl", "label": "KV 服务地址", "type": "text", "default": "https://kv-service.houlang.cloud" },
+        { "key": "accent", "label": "强调色", "type": "color", "default": "#2563eb" }
+      ]
+    }
+  ]
+}
