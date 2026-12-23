@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "com.voicehub.landesktop",
   "name": "VoiceHub 校园歌单",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "LaoShui",
   "description": "展示声动校园广播电台公开排期歌单，支持播放顺序展示、本地离线缓存、自定义 API 与详情窗口。",
   "runtime": "js",
@@ -13,7 +13,7 @@
       "name": "声动校园歌单",
       "category": "media",
       "summary": "显示校园广播公开歌单、歌手与点歌人，点击可查看歌曲详情",
-      "icon": "sparkles",
+      "icon": "radio",
       "proportional": false,
       "refreshSeconds": 1800,
       "variants": [

@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "com.lanmountain.hot",
   "name": "全网热榜",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "阑山桌面",
   "description": "聚合知乎、微博、B站、抖音、百度、头条、贴吧、澎湃、腾讯、掘金、少数派、V2EX 等 13 大主流热榜，支持一键切换榜单、独立聚合阅读中心、离线缓存与详情跳转。",
   "runtime": "js",
@@ -13,7 +13,7 @@
       "name": "全网热榜",
       "category": "info",
       "summary": "多平台热榜聚合卡片，支持快速切换榜单、一键刷新与打开完整热榜中心",
-      "icon": "sparkles",
+      "icon": "flame",
       "proportional": false,
       "refreshSeconds": 600,
       "variants": [
@@ -52,7 +52,7 @@
       "name": "热点速览",
       "category": "info",
       "summary": "紧凑横版热点卡，展示所选榜单前几条焦点话题与热度",
-      "icon": "sparkles",
+      "icon": "trending",
       "proportional": false,
       "refreshSeconds": 600,
       "variants": [
@@ -88,7 +88,7 @@
       "name": "知乎热榜",
       "category": "info",
       "summary": "专注展示知乎热门话题榜单与热度，兼容原有布局",
-      "icon": "sparkles",
+      "icon": "book",
       "proportional": false,
       "refreshSeconds": 600,
       "variants": [

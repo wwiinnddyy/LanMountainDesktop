@@ -405,21 +405,37 @@ func (a *App) renderPluginNodeWithWin(c *ui.Context, t tinadecui.Tokens, slotID,
 	case "button":
 		act, pay := n.Action, n.Payload
 		lbl := n.Text
+		ic := optionalPluginIcon(n.Icon)
 		bg := resolvePluginColor(t, st.Background, t.Raised)
 		fg := resolvePluginColor(t, st.Color, t.TextPrimary)
 		fs := st.FontSize
 		if fs <= 0 {
 			fs = 11
 		}
+		padY := float32(4)
+		padX := float32(8)
+		if lbl == "" && ic != nil {
+			padX = 5
+		}
+		if st.PaddingY > 0 {
+			padY = st.PaddingY
+		}
+		if st.PaddingX > 0 {
+			padX = st.PaddingX
+		}
+		rad := tinadecui.RadiusControl
+		if st.Radius > 0 {
+			rad = st.Radius
+		}
 		btn := ui.Row().
 			Role(ui.RoleButton).
 			Label(lbl).
 			Style(s.Of(
-				s.Padding(4, 9),
+				s.Padding(padY, padX),
 				s.Gap(4),
 				s.Align(s.Center),
 				s.Justify(s.Center),
-				s.Radius(tinadecui.RadiusControl),
+				s.Radius(rad),
 				s.Background(bg),
 				s.BorderWidth(1),
 				s.BorderColor(t.BorderDefault.Alpha(0.55)),
@@ -432,15 +448,21 @@ func (a *App) renderPluginNodeWithWin(c *ui.Context, t tinadecui.Tokens, slotID,
 				dispatch(act, pay)
 			})
 		btn.Children(func() {
-			if ic := optionalPluginIcon(n.Icon); ic != nil {
-				ui.Icon(ic).Style(s.Of(s.Size(12), s.TextColor(fg), s.NoShrink(true)))
+			if ic != nil {
+				icSize := float32(12)
+				if lbl == "" {
+					icSize = 13
+				}
+				ui.Icon(ic).Style(s.Of(s.Size(icSize), s.TextColor(fg), s.NoShrink(true)))
 			}
-			ui.Text(lbl).Style(s.Of(
-				s.FontSize(fs),
-				s.FontWeight(s.Medium),
-				s.TextColor(fg),
-				s.SingleLine(true),
-			))
+			if lbl != "" {
+				ui.Text(lbl).Style(s.Of(
+					s.FontSize(fs),
+					s.FontWeight(s.Medium),
+					s.TextColor(fg),
+					s.SingleLine(true),
+				))
+			}
 		})
 	case "checkbox":
 		act, pay := n.Action, n.Payload
@@ -709,6 +731,71 @@ func resolvePluginJustify(j string) s.Alignment {
 	}
 }
 
+var (
+	iconPluginVideo       = tinadecui.ParseIcon(`<rect width="14" height="10" x="2" y="7" rx="2"/><polygon points="22 7 16 12 22 17 22 7"/>`)
+	iconPluginPlay        = tinadecui.ParseIcon(`<polygon points="6 4 20 12 6 20 6 4"/>`)
+	iconPluginGlobe       = tinadecui.ParseIcon(`<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>`)
+	iconPluginZap         = tinadecui.ParseIcon(`<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>`)
+	iconPluginSwap        = tinadecui.ParseIcon(`<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>`)
+	iconPluginHash        = tinadecui.ParseIcon(`<line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/>`)
+	iconPluginTrending    = tinadecui.ParseIcon(`<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>`)
+	iconPluginRadio       = tinadecui.ParseIcon(`<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>`)
+	iconPluginSend        = tinadecui.ParseIcon(`<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>`)
+	iconPluginSave        = tinadecui.ParseIcon(`<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>`)
+	iconPluginEraser      = tinadecui.ParseIcon(`<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>`)
+	iconPluginHighlighter = tinadecui.ParseIcon(`<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>`)
+	iconPluginLogin       = tinadecui.ParseIcon(`<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/>`)
+	iconPluginLogout      = tinadecui.ParseIcon(`<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>`)
+	iconPluginHome        = tinadecui.ParseIcon(`<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>`)
+	iconPluginGraduation  = tinadecui.ParseIcon(`<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>`)
+	iconPluginKey         = tinadecui.ParseIcon(`<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>`)
+	iconPluginRotateCw    = tinadecui.ParseIcon(`<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>`)
+)
+
+func renderIconPill(c *ui.Context, icon *ui.SVG, label string, active bool, onClick func()) {
+	t := tinadecui.CurrentTokens(c)
+	bg := t.Raised
+	fg := t.TextSecondary
+	borderCol := t.BorderDefault.Alpha(0.55)
+	if active {
+		bg = t.Accent
+		fg = t.AccentText
+		borderCol = t.Accent
+	}
+	pill := ui.Row().
+		Role(ui.RoleButton).
+		Label(label).
+		Style(s.Of(
+			s.Padding(4, 10),
+			s.Gap(5),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Radius(999),
+			s.Background(bg),
+			s.BorderWidth(1),
+			s.BorderColor(borderCol),
+			s.Cursor(s.CursorPointer),
+			s.NoShrink(true),
+			s.Hover(s.Of(s.Background(t.Selected))),
+			ui.Animate(&slotMicroTransition),
+		)).
+		OnClick(onClick)
+	if active {
+		pill.Style(s.Hover(s.Of(s.Background(t.Accent))))
+	}
+	pill.Children(func() {
+		if icon != nil {
+			ui.Icon(icon).Style(s.Of(s.Size(12.5), s.TextColor(fg), s.NoShrink(true)))
+		}
+		ui.Text(label).Style(s.Of(
+			s.FontSize(t.Type.Meta),
+			s.FontWeight(s.Medium),
+			s.TextColor(fg),
+			s.SingleLine(true),
+		))
+	})
+}
+
 func optionalPluginIcon(name string) *ui.SVG {
 	if strings.TrimSpace(name) == "" {
 		return nil
@@ -718,39 +805,139 @@ func optionalPluginIcon(name string) *ui.SVG {
 
 func resolvePluginIcon(name string) *ui.SVG {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "clock":
+	case "clock", "time":
 		return tinadecui.IconClock
 	case "sun":
 		return tinadecui.IconSun
 	case "moon":
 		return tinadecui.IconMoon
-	case "cloud":
+	case "cloud", "weather":
 		return tinadecui.IconCloud
 	case "sparkles":
 		return tinadecui.IconSparkles
-	case "layers":
+	case "layers", "stack":
 		return tinadecui.IconLayers
-	case "check":
+	case "check", "done":
 		return tinadecui.IconCheck
-	case "settings":
+	case "checksquare", "check_square", "checkcircle", "todo", "task":
+		return tinadecui.IconCheckSquare
+	case "settings", "gear":
 		return tinadecui.IconSettings
+	case "sliders":
+		return tinadecui.IconSliders
 	case "code":
 		return tinadecui.IconCode
-	case "activity":
+	case "activity", "pulse", "wave":
 		return tinadecui.IconActivity
 	case "terminal":
 		return tinadecui.IconTerminal
-	case "refresh":
+	case "refresh", "sync":
 		return tinadecui.IconRefresh
+	case "undo":
+		return tinadecui.IconUndo
+	case "rotate", "reset":
+		return iconPluginRotateCw
 	case "folder":
 		return tinadecui.IconFolder
+	case "file", "doc", "article":
+		return tinadecui.IconFileText
 	case "search":
 		return tinadecui.IconSearch
+	case "plus", "add":
+		return tinadecui.IconPlus
+	case "minus":
+		return tinadecui.IconMinus
+	case "close", "x", "cancel":
+		return tinadecui.IconClose
+	case "trash", "delete", "clear":
+		return tinadecui.IconTrash
+	case "edit", "pen", "pencil":
+		return tinadecui.IconEdit
+	case "highlighter":
+		return iconPluginHighlighter
+	case "eraser":
+		return iconPluginEraser
+	case "download":
+		return tinadecui.IconDownload
+	case "upload":
+		return tinadecui.IconUpload
+	case "external", "open":
+		return tinadecui.IconExternalLink
+	case "expand", "fullscreen", "window", "maximize":
+		return tinadecui.IconFocusLayer
+	case "link":
+		return tinadecui.IconLink
+	case "eye", "detail", "view":
+		return tinadecui.IconEye
+	case "copy":
+		return tinadecui.IconCopy
+	case "flame", "fire", "hot":
+		return tinadecui.IconFlame
+	case "trending", "trend":
+		return iconPluginTrending
+	case "message", "chat", "comment", "discuss":
+		return tinadecui.IconMessage
+	case "heart", "like":
+		return tinadecui.IconHeart
+	case "bookmark", "save":
+		return tinadecui.IconBookmark
+	case "tag":
+		return tinadecui.IconTag
+	case "grid", "hub", "more":
+		return tinadecui.IconGrid
+	case "list":
+		return tinadecui.IconList
+	case "filter":
+		return tinadecui.IconFilter
+	case "compass":
+		return tinadecui.IconCompass
+	case "image":
+		return tinadecui.IconImage
+	case "info":
+		return tinadecui.IconInfo
+	case "alert", "warning":
+		return tinadecui.IconAlert
+	case "user", "author":
+		return tinadecui.IconUser
+	case "chevronright", "next", "arrow":
+		return tinadecui.IconChevronRight
+	case "chevronleft", "back", "prev":
+		return tinadecui.IconChevronLeft
+	case "arrowleft":
+		return tinadecui.IconArrowLeft
+	case "video":
+		return iconPluginVideo
+	case "play":
+		return iconPluginPlay
+	case "globe", "web":
+		return iconPluginGlobe
+	case "zap", "bolt", "focus":
+		return iconPluginZap
+	case "swap", "switch", "cycle":
+		return iconPluginSwap
+	case "hash":
+		return iconPluginHash
+	case "radio":
+		return iconPluginRadio
+	case "send":
+		return iconPluginSend
+	case "floppy":
+		return iconPluginSave
+	case "login", "signin":
+		return iconPluginLogin
+	case "logout", "signout":
+		return iconPluginLogout
+	case "home":
+		return iconPluginHome
+	case "graduation", "homework", "class":
+		return iconPluginGraduation
+	case "key", "token":
+		return iconPluginKey
 	case "book", "study":
 		return iconStudy
 	case "music", "media":
 		return iconMedia
-	case "news", "newspaper", "info":
+	case "news", "newspaper":
 		return iconNews
 	case "calendar", "schedule", "productivity":
 		return iconProductivity
@@ -1383,13 +1570,16 @@ func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, insta
 					Style(s.Of(s.Width(s.Fill)))
 			})
 			ui.Row().Style(s.Of(s.Gap(6), s.NoShrink(true))).Children(func() {
-				for _, opt := range []struct{ id, label string }{
-					{"all", i18n.T("common.all")},
-					{plugin.RuntimeJS, "JS"},
-					{plugin.RuntimeWasm, "Wasm"},
+				for _, opt := range []struct {
+					id, label string
+					icon      *ui.SVG
+				}{
+					{"all", i18n.T("common.all"), tinadecui.IconGrid},
+					{plugin.RuntimeJS, "JS", tinadecui.IconCode},
+					{plugin.RuntimeWasm, "Wasm", iconPluginZap},
 				} {
 					o := opt
-					tinadecui.TagPill(c, o.label, filter == o.id, func() {
+					renderIconPill(c, o.icon, o.label, filter == o.id, func() {
 						a.pluginMarketFilter = o.id
 						a.bumpSettings()
 					})
@@ -1397,7 +1587,7 @@ func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, insta
 			})
 		})
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center))).Children(func() {
-			tinadecui.TagPill(c, i18n.T("cat.all"), catFilter == WidgetCatAll, func() {
+			renderIconPill(c, tinadecui.IconGrid, i18n.T("cat.all"), catFilter == WidgetCatAll, func() {
 				a.pluginMarketCategory = WidgetCatAll
 				a.bumpSettings()
 			})
@@ -1406,7 +1596,7 @@ func (a *App) renderPluginMarketSubView(c *ui.Context, t tinadecui.Tokens, insta
 				if m.ID == WidgetCatWeather {
 					continue
 				}
-				tinadecui.TagPill(c, i18n.T(m.LabelKey), catFilter == m.ID, func() {
+				renderIconPill(c, m.Icon, i18n.T(m.LabelKey), catFilter == m.ID, func() {
 					a.pluginMarketCategory = m.ID
 					a.bumpSettings()
 				})

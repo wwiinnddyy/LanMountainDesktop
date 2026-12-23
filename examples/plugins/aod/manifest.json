@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "com.lanmountain.aod",
   "name": "极简息屏",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "阑山桌面",
   "description": "极简风格大字时钟与今日进度卡片，可一键打开独立大屏时钟窗口并自定义座右铭。",
   "runtime": "js",

@@ -327,7 +327,7 @@ func (a *App) renderWidgetDrawer(c *ui.Context, isDesktop bool) {
 													for idx, sec := range sections {
 														opt := sec
 														scrollIdx := idx
-														tinadecui.TagPill(c, opt.label, cat == opt.id, func() {
+														renderIconPill(c, opt.icon, opt.label, cat == opt.id, func() {
 															a.State.WidgetDrawerCat = opt.id
 															if a.drawerScroll != nil {
 																a.drawerScroll.ScrollTo(0, float32(scrollIdx)*306, drawerSheetTransition.Animation)

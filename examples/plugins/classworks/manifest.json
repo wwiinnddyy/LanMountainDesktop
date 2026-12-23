@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "com.lanmountain.classworks",
   "name": "Classworks 作业",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Classworks4LanDesktop",
   "description": "一站式班级作业板：内置 WebView 登录与 Token 配置、本地勾选完成、新增/编辑/删除作业及云端双向同步。",
   "runtime": "js",
@@ -13,7 +13,7 @@
       "name": "班级作业",
       "category": "study",
       "summary": "同步每日科目作业，支持应用内 WebView 登录、勾选完成与新建/编辑作业回写",
-      "icon": "layers",
+      "icon": "graduation",
       "proportional": false,
       "refreshSeconds": 600,
       "variants": [

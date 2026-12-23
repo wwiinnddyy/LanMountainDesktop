@@ -228,7 +228,7 @@ function renderNextPlan(ctx, items, d) {
           type: "row",
           style: { justify: "center" },
           children: [
-            { type: "button", text: "恢复示例", action: "reset_demo" }
+            { type: "button", icon: "rotate", text: "恢复示例", action: "reset_demo" }
           ]
         }
       ]
@@ -283,8 +283,8 @@ function renderNextPlan(ctx, items, d) {
         type: "row",
         style: { gap: 6, align: "center", justify: "between" },
         children: [
-          { type: "button", text: "完成", action: "done", payload: it.id },
-          { type: "button", text: "跳过", action: "skip", payload: it.id }
+          { type: "button", icon: "check", text: "完成", action: "done", payload: it.id },
+          { type: "button", icon: "chevronRight", text: "跳过", action: "skip", payload: it.id }
         ]
       }
     ]
@@ -489,7 +489,7 @@ function renderTodayBoard(ctx, items, d) {
                 type: "row",
                 style: { align: "center", gap: 6 },
                 children: [
-                  { type: "icon", icon: "layers", style: { width: 15, color: accent } },
+                  { type: "icon", icon: "checkSquare", style: { width: 15, color: accent } },
                   { type: "text", text: title, style: { fontSize: 14, fontWeight: "bold", color: "primary", singleLine: true } }
                 ]
               },
@@ -509,9 +509,9 @@ function renderTodayBoard(ctx, items, d) {
         type: "row",
         style: { gap: 6, align: "center", justify: "between" },
         children: [
-          { type: "button", text: "+ 新建", action: "open_new_plan" },
-          { type: "button", text: "清除已完成", action: "clear_done" },
-          { type: "button", text: "重置示例", action: "reset_demo" }
+          { type: "button", icon: "plus", text: "新建", action: "open_new_plan" },
+          { type: "button", icon: "trash", text: "清除已完成", action: "clear_done" },
+          { type: "button", icon: "rotate", text: "重置示例", action: "reset_demo" }
         ]
       }
     ]
@@ -528,10 +528,11 @@ function renderNewPlanWindow(ctx) {
   var defStart = formatMinutes(Math.min(23 * 60, Math.ceil(currentMinutes(d) / 15) * 15));
   var defEnd = formatMinutes(Math.min(23 * 60 + 55, parseMinutes(defStart) + 45));
 
-  var kindBtn = function (id, lbl) {
+  var kindBtn = function (id, lbl, ic) {
     var active = kind === id;
     return {
       type: "button",
+      icon: ic,
       text: lbl,
       action: "set_kind",
       payload: id,
@@ -596,9 +597,9 @@ function renderNewPlanWindow(ctx) {
                 type: "row",
                 style: { gap: 8 },
                 children: [
-                  kindBtn("focus", "专注"),
-                  kindBtn("event", "日程"),
-                  kindBtn("task", "待办")
+                  kindBtn("focus", "专注", "zap"),
+                  kindBtn("event", "日程", "calendar"),
+                  kindBtn("task", "待办", "checkSquare")
                 ]
               }
             ]
@@ -625,8 +626,8 @@ function renderNewPlanWindow(ctx) {
         type: "row",
         style: { gap: 8, justify: "end", align: "center" },
         children: [
-          { type: "button", text: "取消", action: "cancel_win" },
-          { type: "button", text: "添加到日程", action: "save_plan", style: { background: accent, color: "#ffffff" } }
+          { type: "button", icon: "close", text: "取消", action: "cancel_win" },
+          { type: "button", icon: "plus", text: "添加到日程", action: "save_plan", style: { background: accent, color: "#ffffff" } }
         ]
       }
     ]

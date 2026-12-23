@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "com.lanmountain.example.hello-js",
   "name": "专注计数器 (JS)",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "阑山桌面",
   "description": "基于 goja 沙盒的 JS 示例插件，演示 DSL 布局、动作回传与本地持久化存储",
   "runtime": "js",
@@ -14,7 +14,7 @@
       "name": "专注计数",
       "category": "productivity",
       "summary": "记录每日专注次数，支持自定义目标与主题色",
-      "icon": "sparkles",
+      "icon": "zap",
       "proportional": false,
       "variants": [
         { "colSpan": 2, "rowSpan": 2, "label": "2×2", "description": "标准方形专注计数卡" }

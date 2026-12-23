@@ -6,13 +6,13 @@ var FILEHELPER_URL = "https://filehelper.weixin.qq.com/";
 
 function renderToolbar(title, showPopout, closeAction) {
   var rightBtns = [
-    { type: "button", text: "刷新", action: "reload_web", payload: showPopout ? "filehelper_web" : "filehelper_large" },
-    { type: "button", text: "下载目录", action: "open_downloads" }
+    { type: "button", icon: "refresh", text: "刷新", action: "reload_web", payload: showPopout ? "filehelper_web" : "filehelper_large" },
+    { type: "button", icon: "folder", text: "下载目录", action: "open_downloads" }
   ];
   if (showPopout) {
-    rightBtns.push({ type: "button", text: "放大窗口", action: "open_large" });
+    rightBtns.push({ type: "button", icon: "expand", text: "放大窗口", action: "open_large" });
   } else if (closeAction) {
-    rightBtns.push({ type: "button", text: "关闭", action: closeAction });
+    rightBtns.push({ type: "button", icon: "close", text: "关闭", action: closeAction });
   }
 
   return {

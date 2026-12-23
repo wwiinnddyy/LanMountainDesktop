@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "com.lanmountain.schedule",
   "name": "阑山计划",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "阑山桌面",
   "description": "轻量日程管理应用，提供下一件事、今日时间线与今日作战板三个联动组件，支持独立「新建日程」窗口与本地持久化。",
   "runtime": "js",
@@ -49,7 +49,7 @@
       "name": "今日作战板",
       "category": "productivity",
       "summary": "可交互的今日任务清单，勾选完成状态自动同步到所有计划组件",
-      "icon": "layers",
+      "icon": "checkSquare",
       "proportional": false,
       "refreshSeconds": 60,
       "variants": [

@@ -107,7 +107,7 @@ function renderList(ctx) {
       type: "column",
       style: { grow: 1, align: "center", justify: "center", gap: 6 },
       children: [
-        { type: "icon", icon: "sparkles", style: { width: 20, color: "muted" } },
+        { type: "icon", icon: "radio", style: { width: 22, color: "muted" } },
         { type: "text", text: "点击「刷新」获取公开歌单", style: { fontSize: 12, color: "muted" } }
       ]
     });
@@ -137,7 +137,7 @@ function renderList(ctx) {
               }
             ]
           },
-          { type: "button", text: "详情", action: "open_song", payload: String(i) }
+          { type: "button", icon: "eye", text: "详情", action: "open_song", payload: String(i) }
         ]
       });
     }
@@ -155,11 +155,11 @@ function renderList(ctx) {
             type: "row",
             style: { align: "center", gap: 6 },
             children: [
-              { type: "icon", icon: "sparkles", style: { width: 14, color: accent } },
+              { type: "icon", icon: "radio", style: { width: 15, color: accent } },
               { type: "text", text: title, style: { fontSize: 13, fontWeight: "bold", color: "primary", singleLine: true } }
             ]
           },
-          { type: "button", text: "刷新", action: "refresh" }
+          { type: "button", icon: "refresh", text: "刷新", action: "refresh" }
         ]
       },
       { type: "divider" },
@@ -194,15 +194,15 @@ function renderSongWindow(ctx) {
           { type: "text", text: cfg.title || "未知曲目", style: { fontSize: 18, fontWeight: "bold", color: "primary" } },
           { type: "text", text: cfg.artist || "未知歌手", style: { fontSize: 13, color: "secondary" } },
           { type: "divider" },
-          { type: "text", text: "点歌人：" + (cfg.requester || "匿名"), style: { fontSize: 12, color: "secondary" } },
-          { type: "text", text: "排期日期：" + (cfg.playDate || "今日"), style: { fontSize: 12, color: "muted" } },
-          { type: "text", text: "热度票数：" + (cfg.votes || "0"), style: { fontSize: 12, fontWeight: "semibold", color: accent } }
+          { type: "row", style: { align: "center", gap: 6 }, children: [{ type: "icon", icon: "user", style: { width: 13, color: "muted" } }, { type: "text", text: "点歌人：" + (cfg.requester || "匿名"), style: { fontSize: 12, color: "secondary" } }] },
+          { type: "row", style: { align: "center", gap: 6 }, children: [{ type: "icon", icon: "calendar", style: { width: 13, color: "muted" } }, { type: "text", text: "排期日期：" + (cfg.playDate || "今日"), style: { fontSize: 12, color: "muted" } }] },
+          { type: "row", style: { align: "center", gap: 6 }, children: [{ type: "icon", icon: "heart", style: { width: 13, color: accent } }, { type: "text", text: "热度票数：" + (cfg.votes || "0"), style: { fontSize: 12, fontWeight: "semibold", color: accent } }] }
         ]
       },
       {
         type: "row",
         style: { justify: "end" },
-        children: [{ type: "button", text: "关闭", action: "close" }]
+        children: [{ type: "button", icon: "close", text: "关闭", action: "close" }]
       }
     ]
   };

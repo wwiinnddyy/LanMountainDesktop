@@ -401,11 +401,11 @@ func (a *App) renderWhiteboardToolbar(c *ui.Context, t tinadecui.Tokens, item gr
 					_ = entry.editor.SetTool(ink.PenTool)
 					entry.revSig.Set(entry.revSig.Peek() + 1)
 				})
-				toolBtn(tinadecui.IconSparkles, i18n.T("wb.tool.highlighter"), state.Tool == ink.HighlighterTool, func() {
+				toolBtn(iconPluginHighlighter, i18n.T("wb.tool.highlighter"), state.Tool == ink.HighlighterTool, func() {
 					_ = entry.editor.SetTool(ink.HighlighterTool)
 					entry.revSig.Set(entry.revSig.Peek() + 1)
 				})
-				toolBtn(tinadecui.IconTrash, i18n.T("wb.tool.eraser"), state.Tool == ink.PartialEraserTool, func() {
+				toolBtn(iconPluginEraser, i18n.T("wb.tool.eraser"), state.Tool == ink.PartialEraserTool, func() {
 					_ = entry.editor.SetTool(ink.PartialEraserTool)
 					entry.revSig.Set(entry.revSig.Peek() + 1)
 				})
@@ -457,13 +457,13 @@ func (a *App) renderWhiteboardToolbar(c *ui.Context, t tinadecui.Tokens, item gr
 				}
 
 				ui.Box().Style(s.Of(s.Width(1), s.Height(14), s.Margin(0, 2), s.Background(t.BorderDefault.Alpha(0.45))))
-				toolBtn(tinadecui.IconRefresh, i18n.T("wb.undo"), false, func() {
+				toolBtn(tinadecui.IconUndo, i18n.T("wb.undo"), false, func() {
 					if state.CanUndo {
 						_, _ = entry.editor.Undo()
 					}
 				})
 				if !compact {
-					toolBtn(tinadecui.IconClose, i18n.T("wb.clear"), false, func() {
+					toolBtn(tinadecui.IconTrash, i18n.T("wb.clear"), false, func() {
 						_, _ = entry.editor.Clear()
 					})
 				}
@@ -673,16 +673,19 @@ func (a *App) renderWhiteboardSettings(c *ui.Context, t tinadecui.Tokens, slotID
 	a.settingsCard(t, i18n.T("wb.settings.title"), func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
 			ui.Text(i18n.T("wb.bg.label")).Style(s.Of(s.FontSize(t.Type.Compact), s.FontWeight(s.Medium), s.TextColor(t.TextPrimary)))
-			styles := []struct{ id, label string }{
-				{"plain", i18n.T("wb.bg.plain")},
-				{"dots", i18n.T("wb.bg.dots")},
-				{"grid", i18n.T("wb.bg.grid")},
-				{"lines", i18n.T("wb.bg.lines")},
+			styles := []struct {
+				id, label string
+				icon      *ui.SVG
+			}{
+				{"plain", i18n.T("wb.bg.plain"), tinadecui.IconFileText},
+				{"dots", i18n.T("wb.bg.dots"), tinadecui.IconGrid},
+				{"grid", i18n.T("wb.bg.grid"), tinadecui.IconColumns},
+				{"lines", i18n.T("wb.bg.lines"), tinadecui.IconList},
 			}
 			ui.Row().Style(s.Of(s.Gap(6), s.Wrap(true))).Children(func() {
 				for _, st := range styles {
 					opt := st
-					tinadecui.TagPill(c, opt.label, bgStyle == opt.id, func() {
+					renderIconPill(c, opt.icon, opt.label, bgStyle == opt.id, func() {
 						a.updateWidgetItemConfig(slotID, func(it *grid.StackItem) {
 							it.SetConfig("bgStyle", opt.id)
 						})

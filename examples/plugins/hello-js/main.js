@@ -34,7 +34,7 @@ module.exports = {
               type: "row",
               style: { align: "center", gap: 5 },
               children: [
-                { type: "icon", icon: "sparkles", style: { width: 13, color: accent } },
+                { type: "icon", icon: "zap", style: { width: 13, color: accent } },
                 { type: "text", text: title, style: { fontSize: 12, fontWeight: "semibold", color: "secondary", singleLine: true } }
               ]
             },
@@ -53,8 +53,8 @@ module.exports = {
           type: "row",
           style: { gap: 6, align: "center", justify: "between" },
           children: [
-            { type: "button", text: "+1 次", action: "inc" },
-            { type: "button", text: "重置", action: "reset" }
+            { type: "button", icon: "plus", text: "记录 1 次", action: "inc" },
+            { type: "button", icon: "rotate", text: "重置", action: "reset" }
           ]
         }
       ]

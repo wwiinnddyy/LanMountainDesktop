@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "com.lanmountain.word",
   "name": "每日词典",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "阑山桌面",
   "description": "每日英文词汇卡片与在线查词工具，支持独立查词窗口、历史记录缓存与双组件联动。",
   "runtime": "js",
@@ -13,7 +13,7 @@
       "name": "每日一词",
       "category": "study",
       "summary": "展示每日精选单词、音标与释义，点击可切换或打开查词窗口",
-      "icon": "sparkles",
+      "icon": "book",
       "proportional": false,
       "variants": [
         { "colSpan": 2, "rowSpan": 2, "label": "2×2", "description": "简洁方形每日一词卡" }

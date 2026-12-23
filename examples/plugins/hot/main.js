@@ -8,19 +8,19 @@ var UPDATED_PREFIX = "hot_updated_v2_";
 var MAX_ITEMS = 20;
 
 var SOURCES = [
-  { id: "zhihu", name: "知乎热榜", short: "知乎", group: "general", accent: "#2563eb", home: "https://www.zhihu.com/hot" },
-  { id: "weibo", name: "微博热搜", short: "微博", group: "social", accent: "#e11d48", home: "https://s.weibo.com/top/summary" },
-  { id: "bilibili", name: "B站热搜", short: "B站", group: "social", accent: "#ec4899", home: "https://www.bilibili.com/" },
-  { id: "bilibili_popular", name: "B站热门", short: "B站视频", group: "social", accent: "#fb7185", home: "https://www.bilibili.com/v/popular/all" },
-  { id: "douyin", name: "抖音热榜", short: "抖音", group: "social", accent: "#f43f5e", home: "https://www.douyin.com/hot" },
-  { id: "baidu", name: "百度热搜", short: "百度", group: "general", accent: "#2563eb", home: "https://top.baidu.com/board?tab=realtime" },
-  { id: "toutiao", name: "今日头条", short: "头条", group: "general", accent: "#dc2626", home: "https://www.toutiao.com/" },
-  { id: "tieba", name: "贴吧热议", short: "贴吧", group: "social", accent: "#3b82f6", home: "https://tieba.baidu.com/hottopic/browse/topicList?res_type=1" },
-  { id: "thepaper", name: "澎湃新闻", short: "澎湃", group: "general", accent: "#0284c7", home: "https://www.thepaper.cn/" },
-  { id: "tencent", name: "腾讯热点", short: "腾讯", group: "general", accent: "#0ea5e9", home: "https://news.qq.com/" },
-  { id: "juejin", name: "掘金热榜", short: "掘金", group: "tech", accent: "#1e80ff", home: "https://juejin.cn/hot/articles" },
-  { id: "sspai", name: "少数派", short: "少数派", group: "tech", accent: "#d7191a", home: "https://sspai.com/" },
-  { id: "v2ex", name: "V2EX 热门", short: "V2EX", group: "tech", accent: "#64748b", home: "https://www.v2ex.com/?tab=hot" }
+  { id: "zhihu", name: "知乎热榜", short: "知乎", icon: "book", group: "general", accent: "#2563eb", home: "https://www.zhihu.com/hot" },
+  { id: "weibo", name: "微博热搜", short: "微博", icon: "flame", group: "social", accent: "#e11d48", home: "https://s.weibo.com/top/summary" },
+  { id: "bilibili", name: "B站热搜", short: "B站", icon: "play", group: "social", accent: "#ec4899", home: "https://www.bilibili.com/" },
+  { id: "bilibili_popular", name: "B站热门", short: "B站视频", icon: "video", group: "social", accent: "#fb7185", home: "https://www.bilibili.com/v/popular/all" },
+  { id: "douyin", name: "抖音热榜", short: "抖音", icon: "music", group: "social", accent: "#f43f5e", home: "https://www.douyin.com/hot" },
+  { id: "baidu", name: "百度热搜", short: "百度", icon: "search", group: "general", accent: "#2563eb", home: "https://top.baidu.com/board?tab=realtime" },
+  { id: "toutiao", name: "今日头条", short: "头条", icon: "news", group: "general", accent: "#dc2626", home: "https://www.toutiao.com/" },
+  { id: "tieba", name: "贴吧热议", short: "贴吧", icon: "message", group: "social", accent: "#3b82f6", home: "https://tieba.baidu.com/hottopic/browse/topicList?res_type=1" },
+  { id: "thepaper", name: "澎湃新闻", short: "澎湃", icon: "file", group: "general", accent: "#0284c7", home: "https://www.thepaper.cn/" },
+  { id: "tencent", name: "腾讯热点", short: "腾讯", icon: "globe", group: "general", accent: "#0ea5e9", home: "https://news.qq.com/" },
+  { id: "juejin", name: "掘金热榜", short: "掘金", icon: "code", group: "tech", accent: "#1e80ff", home: "https://juejin.cn/hot/articles" },
+  { id: "sspai", name: "少数派", short: "少数派", icon: "zap", group: "tech", accent: "#d7191a", home: "https://sspai.com/" },
+  { id: "v2ex", name: "V2EX 热门", short: "V2EX", icon: "hash", group: "tech", accent: "#64748b", home: "https://www.v2ex.com/?tab=hot" }
 ];
 
 var QUICK_SOURCE_IDS = ["zhihu", "weibo", "bilibili", "douyin", "baidu"];
@@ -464,6 +464,7 @@ function buildPill(src, active, action, shortLabel) {
   }
   return {
     type: "button",
+    icon: src.icon || "flame",
     text: shortLabel || src.short,
     action: action,
     payload: src.id,
@@ -477,7 +478,7 @@ function renderHotRow(it, accent, showHeat, srcId, idx) {
   if (showHeat && it.heat) {
     rightNodes.push({ type: "text", text: it.heat, style: { fontSize: 10, color: "muted", singleLine: true } });
   }
-  rightNodes.push({ type: "button", text: "详情", action: "open_item", payload: srcId + ":" + String(idx) });
+  rightNodes.push({ type: "button", icon: "eye", text: "详情", action: "open_item", payload: srcId + ":" + String(idx) });
   return {
     type: "row",
     style: { align: "center", justify: "between", gap: 10 },
@@ -519,7 +520,7 @@ function renderBoardWidget(ctx) {
         type: "row",
         style: { align: "center", gap: 6 },
         children: [
-          { type: "icon", icon: "sparkles", style: { width: 14, color: accent } },
+          { type: "icon", icon: src.icon || "flame", style: { width: 15, color: accent } },
           { type: "text", text: title, style: { fontSize: 14, fontWeight: "bold", color: "primary", singleLine: true } }
         ]
       },
@@ -528,7 +529,7 @@ function renderBoardWidget(ctx) {
         style: { align: "center", gap: 6 },
         children: [
           { type: "text", text: updated, style: { fontSize: 10, color: "muted" } },
-          { type: "button", text: "刷新", action: "refresh", payload: srcId }
+          { type: "button", icon: "refresh", text: "刷新", action: "refresh", payload: srcId }
         ]
       }
     ]
@@ -545,6 +546,7 @@ function renderBoardWidget(ctx) {
     var moreActive = QUICK_SOURCE_IDS.indexOf(srcId) < 0;
     tabs.push({
       type: "button",
+      icon: moreActive ? (src.icon || "grid") : "grid",
       text: moreActive ? src.short : "更多",
       action: "open_hub",
       payload: srcId,
@@ -565,7 +567,7 @@ function renderBoardWidget(ctx) {
       type: "column",
       style: { grow: 1, align: "center", justify: "center", gap: 6 },
       children: [
-        { type: "icon", icon: "sparkles", style: { width: 20, color: accent } },
+        { type: "icon", icon: src.icon || "flame", style: { width: 22, color: accent } },
         { type: "text", text: "暂无「" + src.name + "」缓存", style: { fontSize: 12, color: "primary" } },
         { type: "text", text: "点击右上角「刷新」拉取实时榜单", style: { fontSize: 11, color: "muted" } }
       ]
@@ -590,8 +592,8 @@ function renderBoardWidget(ctx) {
         type: "row",
         style: { gap: 6 },
         children: [
-          { type: "button", text: "聚合中心", action: "open_hub", payload: srcId },
-          { type: "button", text: "网页", action: "open_home", payload: srcId }
+          { type: "button", icon: "grid", text: "聚合中心", action: "open_hub", payload: srcId },
+          { type: "button", icon: "external", text: "网页", action: "open_home", payload: srcId }
         ]
       }
     ]
@@ -656,7 +658,7 @@ function renderTickerWidget(ctx) {
             type: "row",
             style: { align: "center", gap: 5 },
             children: [
-              { type: "icon", icon: "sparkles", style: { width: 13, color: accent } },
+              { type: "icon", icon: src.icon || "flame", style: { width: 14, color: accent } },
               { type: "text", text: src.name, style: { fontSize: 13, fontWeight: "bold", color: "primary" } }
             ]
           },
@@ -665,9 +667,9 @@ function renderTickerWidget(ctx) {
             style: { align: "center", gap: 5 },
             children: [
               { type: "text", text: updated, style: { fontSize: 10, color: "muted" } },
-              { type: "button", text: "切源", action: "cycle_source", payload: srcId },
-              { type: "button", text: "刷新", action: "refresh", payload: srcId },
-              { type: "button", text: "更多", action: "open_hub", payload: srcId }
+              { type: "button", icon: "swap", text: "切源", action: "cycle_source", payload: srcId },
+              { type: "button", icon: "refresh", text: "刷新", action: "refresh", payload: srcId },
+              { type: "button", icon: "grid", text: "更多", action: "open_hub", payload: srcId }
             ]
           }
         ]
@@ -706,9 +708,9 @@ function renderHubWindow(ctx) {
       type: "column",
       style: { grow: 1, align: "center", justify: "center", gap: 8 },
       children: [
-        { type: "icon", icon: "sparkles", style: { width: 24, color: src.accent } },
+        { type: "icon", icon: src.icon || "flame", style: { width: 26, color: src.accent } },
         { type: "text", text: "暂未缓存「" + src.name + "」数据", style: { fontSize: 13, fontWeight: "semibold", color: "primary" } },
-        { type: "button", text: "立即拉取最新榜单", action: "hub_refresh", payload: srcId, style: { background: src.accent, color: "#ffffff" } }
+        { type: "button", icon: "refresh", text: "立即拉取最新榜单", action: "hub_refresh", payload: srcId, style: { background: src.accent, color: "#ffffff" } }
       ]
     });
   } else {
@@ -739,8 +741,8 @@ function renderHubWindow(ctx) {
             style: { align: "center", gap: 6 },
             children: [
               it.heat ? { type: "text", text: it.heat, style: { fontSize: 10, color: "muted", singleLine: true } } : { type: "spacer", style: { width: 1 } },
-              { type: "button", text: "详情", action: "hub_open_item", payload: srcId + ":" + String(k) },
-              { type: "button", text: "打开", action: "open_url", payload: it.url }
+              { type: "button", icon: "eye", text: "详情", action: "hub_open_item", payload: srcId + ":" + String(k) },
+              { type: "button", icon: "external", text: "打开", action: "open_url", payload: it.url }
             ]
           }
         ]
@@ -769,7 +771,7 @@ function renderHubWindow(ctx) {
             type: "row",
             style: { align: "center", gap: 8 },
             children: [
-              { type: "icon", icon: "sparkles", style: { width: 15, color: src.accent } },
+              { type: "icon", icon: src.icon || "flame", style: { width: 16, color: src.accent } },
               { type: "text", text: src.name, style: { fontSize: 15, fontWeight: "bold", color: "primary" } },
               { type: "text", text: "更新于 " + updated, style: { fontSize: 11, color: "muted" } }
             ]
@@ -778,8 +780,8 @@ function renderHubWindow(ctx) {
             type: "row",
             style: { align: "center", gap: 6 },
             children: [
-              { type: "button", text: "刷新当前榜单", action: "hub_refresh", payload: srcId, style: { background: src.accent, color: "#ffffff" } },
-              { type: "button", text: "打开官网", action: "open_url", payload: src.home }
+              { type: "button", icon: "refresh", text: "刷新当前榜单", action: "hub_refresh", payload: srcId, style: { background: src.accent, color: "#ffffff" } },
+              { type: "button", icon: "external", text: "打开官网", action: "open_url", payload: src.home }
             ]
           }
         ]
@@ -804,6 +806,7 @@ function renderDetailWindow(ctx) {
   var url = cfg.url || src.home;
 
   var meta = [];
+  meta.push({ type: "icon", icon: src.icon || "flame", style: { width: 13, color: accent } });
   meta.push({ type: "text", text: src.name, style: { fontSize: 11, fontWeight: "semibold", color: accent } });
   if (tag) meta.push({ type: "text", text: "· " + tag, style: { fontSize: 11, color: "secondary" } });
   if (heat) meta.push({ type: "text", text: "· " + heat, style: { fontSize: 11, color: "muted" } });
@@ -826,8 +829,8 @@ function renderDetailWindow(ctx) {
         type: "row",
         style: { gap: 8, justify: "end" },
         children: [
-          { type: "button", text: "关闭", action: "close" },
-          { type: "button", text: "在浏览器打开", action: "open_url", payload: url, style: { background: accent, color: "#ffffff" } }
+          { type: "button", icon: "close", text: "关闭", action: "close" },
+          { type: "button", icon: "external", text: "在浏览器打开", action: "open_url", payload: url, style: { background: accent, color: "#ffffff" } }
         ]
       }
     ]

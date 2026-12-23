@@ -2754,7 +2754,7 @@ func TestDualJSAndWasmPluginsLiveUI(t *testing.T) {
 	if !ttD.HasText("0 / 6") || !ttD.HasText("#0") {
 		t.Fatal("expected initial JS and Wasm plugin widget faces on desktop")
 	}
-	ttD.Click("+1 次")
+	ttD.Click("记录 1 次")
 	ttD.Frame()
 	if !ttD.HasText("1 / 6") {
 		t.Fatal("expected JS widget +1 action to persist and refresh face to 1 / 6")

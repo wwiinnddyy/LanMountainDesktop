@@ -114,7 +114,14 @@ function renderDaily(ctx) {
         type: "row",
         style: { align: "center", justify: "between" },
         children: [
-          { type: "text", text: title, style: { fontSize: 11, fontWeight: "semibold", color: accent, singleLine: true } },
+          {
+            type: "row",
+            style: { align: "center", gap: 4 },
+            children: [
+              { type: "icon", icon: "book", style: { width: 12, color: accent } },
+              { type: "text", text: title, style: { fontSize: 11, fontWeight: "semibold", color: accent, singleLine: true } }
+            ]
+          },
           { type: "text", text: w.pos, style: { fontSize: 10, color: "muted" } }
         ]
       },
@@ -131,8 +138,8 @@ function renderDaily(ctx) {
         type: "row",
         style: { gap: 6, justify: "between" },
         children: [
-          { type: "button", text: "换一个", action: "next_daily" },
-          { type: "button", text: "查词", action: "open_lookup" }
+          { type: "button", icon: "swap", text: "换一个", action: "next_daily" },
+          { type: "button", icon: "search", text: "查词", action: "open_lookup" }
         ]
       }
     ]
@@ -157,11 +164,11 @@ function renderLookupCard(ctx) {
             type: "row",
             style: { align: "center", gap: 6 },
             children: [
-              { type: "icon", icon: "sparkles", style: { width: 13, color: accent } },
+              { type: "icon", icon: "search", style: { width: 13, color: accent } },
               { type: "text", text: title, style: { fontSize: 12, fontWeight: "semibold", color: "secondary" } }
             ]
           },
-          { type: "button", text: "打开查词", action: "open_lookup" }
+          { type: "button", icon: "expand", text: "打开查词", action: "open_lookup" }
         ]
       },
       {
@@ -185,7 +192,7 @@ function renderLookupCard(ctx) {
         style: { justify: "between", align: "center" },
         children: [
           { type: "text", text: "FreeDictionary 在线词源", style: { fontSize: 10, color: "muted" } },
-          { type: "button", text: "随机一词", action: "next_daily" }
+          { type: "button", icon: "swap", text: "随机一词", action: "next_daily" }
         ]
       }
     ]
@@ -218,7 +225,7 @@ function renderLookupWindow(ctx) {
             style: { gap: 8, align: "center" },
             children: [
               { type: "column", style: { grow: 1 }, children: [{ type: "input", action: "query", text: inputs.query || "", placeholder: "输入英文单词，如 lucid / resilient" }] },
-              { type: "button", text: "查询", action: "do_lookup", style: { background: accent, color: "#ffffff" } }
+              { type: "button", icon: "search", text: "查询", action: "do_lookup", style: { background: accent, color: "#ffffff" } }
             ]
           },
           status ? { type: "text", text: status, style: { fontSize: 11, color: "muted" } } : { type: "spacer", style: { height: 2 } },
@@ -251,7 +258,7 @@ function renderLookupWindow(ctx) {
       {
         type: "row",
         style: { justify: "end" },
-        children: [{ type: "button", text: "关闭", action: "close" }]
+        children: [{ type: "button", icon: "close", text: "关闭", action: "close" }]
       }
     ]
   };

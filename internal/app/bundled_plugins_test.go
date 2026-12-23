@@ -489,7 +489,7 @@ func TestHotPluginMultiSourceAndZhihuSchema(t *testing.T) {
 	if pHot.Runtime == nil {
 		t.Fatalf("hot plugin failed to load: %s", pHot.LoadErr)
 	}
-	if pHot.Manifest.Name != "全网热榜" || pHot.Manifest.Version != "2.0.0" {
+	if pHot.Manifest.Name != "全网热榜" || pHot.Manifest.Version != "2.1.0" {
 		t.Fatalf("unexpected hot manifest metadata: %+v", pHot.Manifest)
 	}
 	if len(pHot.Manifest.Widgets) != 3 {

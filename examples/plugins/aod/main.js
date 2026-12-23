@@ -41,8 +41,15 @@ function renderWidget(ctx) {
         type: "row",
         style: { align: "center", justify: "between" },
         children: [
-          { type: "text", text: info.date, style: { fontSize: 11, fontWeight: "medium", color: "muted" } },
-          { type: "button", text: "大屏窗口", action: "open_aod" }
+          {
+            type: "row",
+            style: { align: "center", gap: 5 },
+            children: [
+              { type: "icon", icon: "clock", style: { width: 13, color: accent } },
+              { type: "text", text: info.date, style: { fontSize: 11, fontWeight: "medium", color: "muted" } }
+            ]
+          },
+          { type: "button", icon: "expand", text: "大屏窗口", action: "open_aod" }
         ]
       },
       {
@@ -100,8 +107,8 @@ function renderAmbientWindow(ctx) {
             style: { gap: 8, align: "center" },
             children: [
               { type: "column", style: { grow: 1 }, children: [{ type: "input", action: "motto", text: inputs.motto || "", placeholder: "自定义一句话座右铭…" }] },
-              { type: "button", text: "保存", action: "save_motto" },
-              { type: "button", text: "关闭", action: "close" }
+              { type: "button", icon: "floppy", text: "保存", action: "save_motto" },
+              { type: "button", icon: "close", text: "关闭", action: "close" }
             ]
           }
         ]

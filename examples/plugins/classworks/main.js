@@ -233,14 +233,14 @@ function renderBoard(ctx) {
       type: "column",
       style: { grow: 1, align: "center", justify: "center", gap: 8 },
       children: [
-        { type: "icon", icon: "layers", style: { width: 22, color: "muted" } },
+        { type: "icon", icon: "graduation", style: { width: 22, color: "muted" } },
         { type: "text", text: "连接班级空间，或直接本地新建作业", style: { fontSize: 12, color: "muted" } },
         {
           type: "row",
           style: { gap: 6 },
           children: [
-            { type: "button", text: "一键登录", action: "open_auth", style: { background: accent, color: "#ffffff" } },
-            { type: "button", text: "+ 新建作业", action: "open_edit" }
+            { type: "button", icon: "login", text: "一键登录", action: "open_auth", style: { background: accent, color: "#ffffff" } },
+            { type: "button", icon: "plus", text: "新建作业", action: "open_edit" }
           ]
         }
       ]
@@ -251,7 +251,7 @@ function renderBoard(ctx) {
       style: { grow: 1, align: "center", justify: "center", gap: 6 },
       children: [
         { type: "text", text: "今日暂无作业记录", style: { fontSize: 12, color: "muted" } },
-        { type: "button", text: "+ 新建作业", action: "open_edit", style: { background: accent, color: "#ffffff" } }
+        { type: "button", icon: "plus", text: "新建作业", action: "open_edit", style: { background: accent, color: "#ffffff" } }
       ]
     });
   } else {
@@ -269,7 +269,7 @@ function renderBoard(ctx) {
             action: "toggle_done",
             payload: dayKey + ":" + it.subject
           },
-          { type: "button", text: "详情", action: "open_detail", payload: String(i) }
+          { type: "button", icon: "eye", text: "详情", action: "open_detail", payload: String(i) }
         ]
       });
     }
@@ -287,7 +287,7 @@ function renderBoard(ctx) {
             type: "row",
             style: { align: "center", gap: 6 },
             children: [
-              { type: "icon", icon: "layers", style: { width: 14, color: accent } },
+              { type: "icon", icon: "graduation", style: { width: 15, color: accent } },
               { type: "text", text: title, style: { fontSize: 13, fontWeight: "bold", color: "primary", singleLine: true } }
             ]
           },
@@ -295,8 +295,8 @@ function renderBoard(ctx) {
             type: "row",
             style: { align: "center", gap: 5 },
             children: [
-              { type: "button", text: "刷新", action: "refresh" },
-              { type: "button", text: "登录", action: "open_auth" }
+              { type: "button", icon: "refresh", text: "刷新", action: "refresh" },
+              { type: "button", icon: "login", text: "登录", action: "open_auth" }
             ]
           }
         ]
@@ -312,7 +312,7 @@ function renderBoard(ctx) {
         style: { align: "center", justify: "between" },
         children: [
           { type: "text", text: ns ? (ns + " · " + updated) : (hasToken ? ("已连接 · " + updated) : ("本地模式 · " + updated)), style: { fontSize: 10, color: "muted" } },
-          { type: "button", text: "+ 新建作业", action: "open_edit" }
+          { type: "button", icon: "plus", text: "新建作业", action: "open_edit" }
         ]
       }
     ]
@@ -330,9 +330,10 @@ function renderAuthWindow(ctx) {
   var hasToken = !!(host.storage.get(TOKEN_KEY));
   var accent = "#2563eb";
 
-  var tabBtn = function (id, lbl) {
+  var tabBtn = function (id, lbl, ic) {
     return {
       type: "button",
+      icon: ic,
       text: lbl,
       action: "auth_mode",
       payload: id,
@@ -353,7 +354,7 @@ function renderAuthWindow(ctx) {
           style: { gap: 8, align: "center" },
           children: [
             { type: "column", style: { grow: 1 }, children: [{ type: "input", action: "token", text: inputs.token || "", placeholder: "登录后粘贴 x-app-token" }] },
-            { type: "button", text: "保存并同步", action: "save_token", style: { background: accent, color: "#ffffff" } }
+            { type: "button", icon: "check", text: "保存并同步", action: "save_token", style: { background: accent, color: "#ffffff" } }
           ]
         }
       ]
@@ -387,11 +388,11 @@ function renderAuthWindow(ctx) {
     };
   }
 
-  var rightBtns = [{ type: "button", text: "关闭", action: "close" }];
+  var rightBtns = [{ type: "button", icon: "close", text: "关闭", action: "close" }];
   if (mode === "password") {
-    rightBtns.push({ type: "button", text: "登录并同步", action: "login", style: { background: accent, color: "#ffffff" } });
+    rightBtns.push({ type: "button", icon: "login", text: "登录并同步", action: "login", style: { background: accent, color: "#ffffff" } });
   } else if (mode === "token") {
-    rightBtns.push({ type: "button", text: "保存并同步", action: "save_token", style: { background: accent, color: "#ffffff" } });
+    rightBtns.push({ type: "button", icon: "check", text: "保存并同步", action: "save_token", style: { background: accent, color: "#ffffff" } });
   }
 
   return {
@@ -406,12 +407,12 @@ function renderAuthWindow(ctx) {
             type: "row",
             style: { gap: 6 },
             children: [
-              tabBtn("webview", "网页登录"),
-              tabBtn("password", "账号密码"),
-              tabBtn("token", "直接 Token")
+              tabBtn("webview", "网页登录", "globe"),
+              tabBtn("password", "账号密码", "user"),
+              tabBtn("token", "直接 Token", "key")
             ]
           },
-          hasToken ? { type: "button", text: "退出登录", action: "logout" } : { type: "spacer", style: { width: 1 } }
+          hasToken ? { type: "button", icon: "logout", text: "退出登录", action: "logout" } : { type: "spacer", style: { width: 1 } }
         ]
       },
       bodyContent,
@@ -446,8 +447,8 @@ function renderEditWindow(ctx) {
         type: "row",
         style: { gap: 8, justify: "end" },
         children: [
-          { type: "button", text: "取消", action: "close" },
-          { type: "button", text: "保存并同步", action: "save_hw", style: { background: accent, color: "#ffffff" } }
+          { type: "button", icon: "close", text: "取消", action: "close" },
+          { type: "button", icon: "check", text: "保存并同步", action: "save_hw", style: { background: accent, color: "#ffffff" } }
         ]
       }
     ]
@@ -473,13 +474,13 @@ function renderDetailWindow(ctx) {
         type: "row",
         style: { gap: 8, justify: "between" },
         children: [
-          { type: "button", text: "删除", action: "delete_hw", payload: cfg.subject || "" },
+          { type: "button", icon: "trash", text: "删除", action: "delete_hw", payload: cfg.subject || "" },
           {
             type: "row",
             style: { gap: 8 },
             children: [
-              { type: "button", text: "编辑", action: "to_edit", payload: cfg.subject || "" },
-              { type: "button", text: "关闭", action: "close" }
+              { type: "button", icon: "edit", text: "编辑", action: "to_edit", payload: cfg.subject || "" },
+              { type: "button", icon: "close", text: "关闭", action: "close" }
             ]
           }
         ]
