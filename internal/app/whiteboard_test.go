@@ -251,3 +251,65 @@ func TestWhiteboardAutosaveRunsEditorMutationsOnMainThread(t *testing.T) {
 		t.Fatalf("expected 3 strokes saved & reloaded, got %d", strokes)
 	}
 }
+
+func TestWhiteboardSwatchesIncludeBlackWhiteAndSyncHighlighterColor(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		var hasBlack, hasWhite bool
+		for _, sw := range wbSwatches(dark) {
+			if sw.id == "black" && sw.col.R == 24 && sw.col.G == 24 && sw.col.B == 27 {
+				hasBlack = true
+			}
+			if sw.id == "white" && sw.col.R == 244 && sw.col.G == 244 && sw.col.B == 245 {
+				hasWhite = true
+			}
+		}
+		if !hasBlack || !hasWhite {
+			t.Fatalf("dark=%v: expected both black and white swatches (black=%v white=%v)", dark, hasBlack, hasWhite)
+		}
+	}
+
+	// Dark mode starts with white pen and amber highlighter; switching tools must
+	// expose each tool's actual color rather than showing white while drawing yellow.
+	a := New()
+	item := grid.StackItem{ID: "wb-colors-dark", Label: "自由白板", Kind: grid.StackItemKindWhiteboard}
+	entry := a.ensureWhiteboard(item, true)
+	if got := entry.activeColorID(entry.editor.Tool()); got != "white" {
+		t.Fatalf("expected dark mode initial pen color white, got %q", got)
+	}
+
+	_ = entry.editor.SetTool(ink.HighlighterTool)
+	hlBrush := entry.editor.Brush()
+	hlID := entry.activeColorID(entry.editor.Tool())
+	hlSw := wbSwatchByID(hlID)
+	if hlID != "amber" {
+		t.Fatalf("expected initial highlighter color amber, got %q", hlID)
+	}
+	if hlBrush.Color.R != hlSw.col.R || hlBrush.Color.G != hlSw.col.G || hlBrush.Color.B != hlSw.col.B {
+		t.Fatalf("highlighter brush RGB %+v does not match active swatch %q (%+v)", hlBrush.Color, hlID, hlSw.col)
+	}
+
+	// Changing highlighter color must not overwrite the pen color.
+	emerald := wbSwatchByID("emerald")
+	a.applyWhiteboardColor(entry, emerald)
+	if got := entry.activeColorID(ink.HighlighterTool); got != "emerald" {
+		t.Fatalf("expected highlighter color emerald, got %q", got)
+	}
+	if got := entry.editor.Brush().Color; got.R != emerald.col.R || got.G != emerald.col.G || got.B != emerald.col.B {
+		t.Fatalf("expected emerald highlighter RGB, got %+v", got)
+	}
+
+	_ = entry.editor.SetTool(ink.PenTool)
+	if got := entry.activeColorID(ink.PenTool); got != "white" {
+		t.Fatalf("expected pen color to remain white, got %q", got)
+	}
+
+	// Selecting black pen in dark mode must actually set black RGB.
+	black := wbSwatchByID("black")
+	a.applyWhiteboardColor(entry, black)
+	if got := entry.activeColorID(ink.PenTool); got != "black" {
+		t.Fatalf("expected pen color black, got %q", got)
+	}
+	if got := entry.editor.Brush().Color; got != black.col {
+		t.Fatalf("expected black pen color %+v, got %+v", black.col, got)
+	}
+}

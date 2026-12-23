@@ -30,15 +30,10 @@ type wbSwatch struct {
 	col ink.Color
 }
 
-func wbSwatches(dark bool) []wbSwatch {
-	autoCol := ink.Color{R: 24, G: 24, B: 27, A: 255}
-	autoHex := "#18181b"
-	if dark {
-		autoCol = ink.Color{R: 244, G: 244, B: 245, A: 255}
-		autoHex = "#f4f4f5"
-	}
+func wbSwatches(_ bool) []wbSwatch {
 	return []wbSwatch{
-		{id: "auto", hex: autoHex, col: autoCol},
+		{id: "black", hex: "#18181b", col: ink.Color{R: 24, G: 24, B: 27, A: 255}},
+		{id: "white", hex: "#f4f4f5", col: ink.Color{R: 244, G: 244, B: 245, A: 255}},
 		{id: "blue", hex: "#2563eb", col: ink.Color{R: 37, G: 99, B: 235, A: 255}},
 		{id: "emerald", hex: "#10b981", col: ink.Color{R: 16, G: 185, B: 129, A: 255}},
 		{id: "red", hex: "#ef4444", col: ink.Color{R: 239, G: 68, B: 68, A: 255}},
@@ -46,21 +41,39 @@ func wbSwatches(dark bool) []wbSwatch {
 	}
 }
 
+func wbSwatchByID(id string) wbSwatch {
+	sws := wbSwatches(false)
+	for _, sw := range sws {
+		if sw.id == id {
+			return sw
+		}
+	}
+	return sws[0]
+}
+
 // whiteboardRunOnMain marshals editor/signal access back onto the UI thread.
 // Replaced only in tests to deterministically pump queued main-thread work.
 var whiteboardRunOnMain = mygo.RunOnMain
 
 type whiteboardEntry struct {
-	itemID    string
-	editor    *ink.Editor
-	revSig    *ui.Signal[int]
-	colorID   string
-	unsub     func()
-	mu        sync.Mutex
-	saveTimer *time.Timer
-	writeMu   sync.Mutex
-	dirtySeq  uint64
-	savedSeq  uint64
+	itemID     string
+	editor     *ink.Editor
+	revSig     *ui.Signal[int]
+	penColorID string
+	hlColorID  string
+	unsub      func()
+	mu         sync.Mutex
+	saveTimer  *time.Timer
+	writeMu    sync.Mutex
+	dirtySeq   uint64
+	savedSeq   uint64
+}
+
+func (e *whiteboardEntry) activeColorID(tool ink.Tool) string {
+	if tool == ink.HighlighterTool {
+		return e.hlColorID
+	}
+	return e.penColorID
 }
 
 func safeWhiteboardFile(id string) string {
@@ -236,19 +249,32 @@ func (a *App) ensureWhiteboard(item grid.StackItem, dark bool) *whiteboardEntry 
 	if err != nil {
 		ed, _ = ink.NewEditor(ink.Snapshot{}, ink.EditorOptions{FingerDrawing: true})
 	}
+	penColorID := "black"
+	if dark {
+		penColorID = "white"
+	}
+	hlColorID := "amber"
+
 	pen := ink.DefaultPen()
-	sw := wbSwatches(dark)
-	pen.Color = sw[0].col
+	pen.Color = wbSwatchByID(penColorID).col
 	pen.Width = 4.2
 	pen.Smoothing = smooth
-	_ = ed.SetTool(ink.PenTool)
 	_ = ed.SetBrush(pen)
 
+	hl := ink.DefaultHighlighter()
+	hlCol := wbSwatchByID(hlColorID).col
+	hl.Color = ink.Color{R: hlCol.R, G: hlCol.G, B: hlCol.B, A: 100}
+	hl.Smoothing = smooth
+	_ = ed.SetBrush(hl)
+
+	_ = ed.SetTool(ink.PenTool)
+
 	entry := &whiteboardEntry{
-		itemID:  key,
-		editor:  ed,
-		revSig:  ui.NewSignal(0),
-		colorID: "auto",
+		itemID:     key,
+		editor:     ed,
+		revSig:     ui.NewSignal(0),
+		penColorID: penColorID,
+		hlColorID:  hlColorID,
 	}
 	entry.unsub = ed.Observe(func(u ink.Update) {
 		if u.State || u.Dry || u.Reset {
@@ -263,13 +289,15 @@ func (a *App) ensureWhiteboard(item grid.StackItem, dark bool) *whiteboardEntry 
 }
 
 func (a *App) applyWhiteboardColor(entry *whiteboardEntry, sw wbSwatch) {
-	entry.colorID = sw.id
 	curTool := entry.editor.Tool()
 	if curTool == ink.HighlighterTool {
+		entry.hlColorID = sw.id
 		hl := ink.DefaultHighlighter()
-		hl.Color = ink.Color{R: sw.col.R, G: sw.col.G, B: sw.col.B, A: 96}
+		hl.Color = ink.Color{R: sw.col.R, G: sw.col.G, B: sw.col.B, A: 100}
+		hl.Smoothing = entry.editor.Brush().Smoothing
 		_ = entry.editor.SetBrush(hl)
 	} else {
+		entry.penColorID = sw.id
 		pen := entry.editor.Brush()
 		if pen.Kind != ink.Pen {
 			pen = ink.DefaultPen()
@@ -388,12 +416,19 @@ func (a *App) renderWhiteboardToolbar(c *ui.Context, t tinadecui.Tokens, item gr
 
 				if !compact {
 					ui.Box().Style(s.Of(s.Width(1), s.Height(14), s.Margin(0, 2), s.Background(t.BorderDefault.Alpha(0.45))))
+					activeColorID := entry.activeColorID(state.Tool)
 					for _, sw := range wbSwatches(t.Dark) {
 						swOpt := sw
-						active := entry.colorID == swOpt.id && (state.Tool == ink.PenTool || state.Tool == ink.HighlighterTool)
+						active := activeColorID == swOpt.id && (state.Tool == ink.PenTool || state.Tool == ink.HighlighterTool)
 						ringCol := s.Transparent
 						if active {
 							ringCol = t.TextPrimary
+						}
+						dotBorder := s.Transparent
+						if !t.Dark && swOpt.id == "white" {
+							dotBorder = s.RGBA(0, 0, 0, 0.22)
+						} else if t.Dark && swOpt.id == "black" {
+							dotBorder = s.RGBA(255, 255, 255, 0.28)
 						}
 						dot := ui.Box().
 							Style(s.Of(
@@ -414,6 +449,8 @@ func (a *App) renderWhiteboardToolbar(c *ui.Context, t tinadecui.Tokens, item gr
 								s.Size(12),
 								s.Radius(6),
 								s.Background(s.RGB(swOpt.col.R, swOpt.col.G, swOpt.col.B)),
+								s.BorderWidth(1),
+								s.BorderColor(dotBorder),
 							))
 						})
 					}
@@ -443,7 +480,7 @@ func (a *App) renderWhiteboardWidget(c *ui.Context, t tinadecui.Tokens, item gri
 	entry := a.ensureWhiteboard(item, t.Dark)
 	bgStyle := item.ConfigString("bgStyle", "dots")
 	title := item.ConfigString("title", i18n.T("wb.name"))
-	compact := cardW < 380
+	compact := cardW < 400
 
 	rootBG := t.Panel
 	if t.Dark {
