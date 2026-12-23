@@ -1,6 +1,8 @@
 package plugin
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,4 +213,40 @@ func countCanvasDrawCmds(n Node) int {
 		total += countCanvasDrawCmds(ch)
 	}
 	return total
+}
+
+func TestJSRuntimeSlowHTTPDoesNotTriggerCPUTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(350 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "main.js"), []byte(`
+		module.exports = {
+			render: function() { return { type: "text", text: "ok" }; },
+			onAction: function(ev) {
+				var resp = host.httpGet(ev.payload);
+				return { toast: resp.status + ":" + resp.body };
+			}
+		};
+	`), 0o644)
+	plug := &LoadedPlugin{
+		Manifest: Manifest{ID: "slow.http", Name: "SlowHTTP", Version: "1", Runtime: RuntimeJS, Entry: "main.js"},
+		Dir:      dir,
+		Enabled:  true,
+	}
+	rt, err := NewJSRuntime(plug)
+	if err != nil {
+		t.Fatalf("NewJSRuntime failed: %v", err)
+	}
+	defer rt.Close()
+	res, err := rt.HandleAction(ActionEvent{Action: "fetch", Payload: srv.URL})
+	if err != nil {
+		t.Fatalf("expected slow HTTP (>250ms) to succeed without CPU timeout, got: %v", err)
+	}
+	if res.Toast != `200:{"ok":true}` {
+		t.Fatalf("unexpected toast: %q", res.Toast)
+	}
 }

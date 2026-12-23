@@ -1,27 +1,102 @@
 {
   "manifestVersion": 1,
   "id": "com.lanmountain.hot",
-  "name": "知乎热榜",
-  "version": "1.0.0",
+  "name": "全网热榜",
+  "version": "2.0.0",
   "author": "阑山桌面",
-  "description": "实时查看知乎热门话题榜单，支持本地缓存、一键刷新与独立详情阅读窗口。",
+  "description": "聚合知乎、微博、B站、抖音、百度、头条、贴吧、澎湃、腾讯、掘金、少数派、V2EX 等 13 大主流热榜，支持一键切换榜单、独立聚合阅读中心、离线缓存与详情跳转。",
   "runtime": "js",
   "entry": "main.js",
   "widgets": [
     {
-      "id": "zhihu_hot",
-      "name": "知乎热榜",
+      "id": "hot_board",
+      "name": "全网热榜",
       "category": "info",
-      "summary": "展示当前热榜前排话题与热度，点击条目可打开详情并跳转浏览器",
+      "summary": "多平台热榜聚合卡片，支持快速切换榜单、一键刷新与打开完整热榜中心",
       "icon": "sparkles",
       "proportional": false,
       "refreshSeconds": 600,
       "variants": [
-        { "colSpan": 4, "rowSpan": 4, "label": "4×4", "description": "标准热榜列表卡" }
+        { "colSpan": 4, "rowSpan": 4, "label": "4×4", "description": "标准多源热榜卡片" },
+        { "colSpan": 4, "rowSpan": 5, "label": "4×5", "description": "扩展长榜单卡片" }
+      ],
+      "settingsSchema": [
+        {
+          "key": "source",
+          "label": "默认榜单",
+          "type": "select",
+          "default": "zhihu",
+          "options": [
+            { "value": "zhihu", "label": "知乎热榜" },
+            { "value": "weibo", "label": "微博热搜" },
+            { "value": "bilibili", "label": "B站热搜" },
+            { "value": "bilibili_popular", "label": "B站热门" },
+            { "value": "douyin", "label": "抖音热榜" },
+            { "value": "baidu", "label": "百度热搜" },
+            { "value": "toutiao", "label": "今日头条" },
+            { "value": "tieba", "label": "贴吧热议" },
+            { "value": "thepaper", "label": "澎湃新闻" },
+            { "value": "tencent", "label": "腾讯热点" },
+            { "value": "juejin", "label": "掘金热榜" },
+            { "value": "sspai", "label": "少数派" },
+            { "value": "v2ex", "label": "V2EX 热门" }
+          ]
+        },
+        { "key": "title", "label": "自定义标题（留空跟随榜单）", "type": "text", "default": "" },
+        { "key": "count", "label": "显示条数", "type": "number", "min": 3, "max": 10, "step": 1, "default": "6" },
+        { "key": "accent", "label": "自定义强调色（留空跟随平台）", "type": "color", "default": "" }
+      ]
+    },
+    {
+      "id": "hot_ticker",
+      "name": "热点速览",
+      "category": "info",
+      "summary": "紧凑横版热点卡，展示所选榜单前几条焦点话题与热度",
+      "icon": "sparkles",
+      "proportional": false,
+      "refreshSeconds": 600,
+      "variants": [
+        { "colSpan": 4, "rowSpan": 2, "label": "4×2", "description": "紧凑横版速览卡" }
+      ],
+      "settingsSchema": [
+        {
+          "key": "source",
+          "label": "默认榜单",
+          "type": "select",
+          "default": "weibo",
+          "options": [
+            { "value": "zhihu", "label": "知乎热榜" },
+            { "value": "weibo", "label": "微博热搜" },
+            { "value": "bilibili", "label": "B站热搜" },
+            { "value": "bilibili_popular", "label": "B站热门" },
+            { "value": "douyin", "label": "抖音热榜" },
+            { "value": "baidu", "label": "百度热搜" },
+            { "value": "toutiao", "label": "今日头条" },
+            { "value": "tieba", "label": "贴吧热议" },
+            { "value": "thepaper", "label": "澎湃新闻" },
+            { "value": "tencent", "label": "腾讯热点" },
+            { "value": "juejin", "label": "掘金热榜" },
+            { "value": "sspai", "label": "少数派" },
+            { "value": "v2ex", "label": "V2EX 热门" }
+          ]
+        },
+        { "key": "count", "label": "显示条数", "type": "number", "min": 2, "max": 4, "step": 1, "default": "3" }
+      ]
+    },
+    {
+      "id": "zhihu_hot",
+      "name": "知乎热榜",
+      "category": "info",
+      "summary": "专注展示知乎热门话题榜单与热度，兼容原有布局",
+      "icon": "sparkles",
+      "proportional": false,
+      "refreshSeconds": 600,
+      "variants": [
+        { "colSpan": 4, "rowSpan": 4, "label": "4×4", "description": "标准知乎热榜卡" }
       ],
       "settingsSchema": [
         { "key": "title", "label": "卡片标题", "type": "text", "default": "知乎热榜" },
-        { "key": "count", "label": "显示条数", "type": "number", "min": 3, "max": 8, "step": 1, "default": "6" },
+        { "key": "count", "label": "显示条数", "type": "number", "min": 3, "max": 10, "step": 1, "default": "6" },
         { "key": "accent", "label": "强调色", "type": "color", "default": "#2563eb" }
       ]
     }

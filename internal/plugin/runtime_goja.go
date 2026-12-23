@@ -35,6 +35,8 @@ type jsRuntime struct {
 	renderWindowFn goja.Callable
 	actionWindowFn goja.Callable
 	storage        *pluginStorage
+	activeTimer    *time.Timer
+	activeTimeout  time.Duration
 	closed         bool
 }
 
@@ -142,7 +144,24 @@ func NewJSRuntime(p *LoadedPlugin) (Runtime, error) {
 		hooks.ReloadWebView(p.Manifest.ID, t)
 		return true
 	})
+	rt := &jsRuntime{
+		pluginID: p.Manifest.ID,
+		vm:       vm,
+		storage:  store,
+	}
+
 	doHTTP := func(method, rawURL string, headers map[string]string, bodyStr string) map[string]any {
+		// Pause the JS CPU interrupt timer during blocking Go network I/O so
+		// legitimate requests slower than jsCallTimeout (250ms) do not trigger
+		// a spurious "js plugin execution timed out" when returning to JS.
+		if rt.activeTimer != nil {
+			rt.activeTimer.Stop()
+		}
+		defer func() {
+			if rt.activeTimer != nil && rt.activeTimeout > 0 {
+				rt.activeTimer.Reset(rt.activeTimeout)
+			}
+		}()
 		u := strings.TrimSpace(rawURL)
 		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 			return map[string]any{"status": 0, "body": "", "error": "only http/https URLs are supported"}
@@ -235,12 +254,6 @@ func NewJSRuntime(p *LoadedPlugin) (Runtime, error) {
 	_ = host.Set("storage", storageObj)
 	_ = vm.Set("host", host)
 
-	rt := &jsRuntime{
-		pluginID: p.Manifest.ID,
-		vm:       vm,
-		storage:  store,
-	}
-
 	if err := rt.runWithTimeout(jsLoadTimeout, func() error {
 		_, err := vm.RunString(string(src))
 		return err
@@ -287,8 +300,13 @@ func (r *jsRuntime) runWithTimeout(timeout time.Duration, fn func() error) (retE
 	timer := time.AfterFunc(timeout, func() {
 		r.vm.Interrupt(errJSTimeout)
 	})
+	prevTimer, prevTimeout := r.activeTimer, r.activeTimeout
+	r.activeTimer = timer
+	r.activeTimeout = timeout
 	defer func() {
 		timer.Stop()
+		r.activeTimer = prevTimer
+		r.activeTimeout = prevTimeout
 		r.vm.ClearInterrupt()
 		if rec := recover(); rec != nil {
 			retErr = fmt.Errorf("js panic: %v", rec)

@@ -472,3 +472,103 @@ func TestWidgetCategoriesDistributionAndViews(t *testing.T) {
 		savePNG("widget_drawer_cats.png", drTT)
 	}
 }
+
+func TestHotPluginMultiSourceAndZhihuSchema(t *testing.T) {
+	plugRoot := t.TempDir()
+	mgr := plugin.NewManager(plugRoot, nil)
+	mgr.RegisterRuntime(plugin.RuntimeJS, plugin.NewJSRuntime)
+	if _, err := mgr.InstallFromDir(filepath.Join("..", "..", "examples", "plugins", "hot")); err != nil {
+		t.Fatalf("InstallFromDir(hot) failed: %v", err)
+	}
+	if err := mgr.Scan(); err != nil {
+		t.Fatalf("Scan failed: %v", err)
+	}
+	defer mgr.CloseAll()
+
+	pHot := mgr.Plugins()[0]
+	if pHot.Runtime == nil {
+		t.Fatalf("hot plugin failed to load: %s", pHot.LoadErr)
+	}
+	if pHot.Manifest.Name != "全网热榜" || pHot.Manifest.Version != "2.0.0" {
+		t.Fatalf("unexpected hot manifest metadata: %+v", pHot.Manifest)
+	}
+	if len(pHot.Manifest.Widgets) != 3 {
+		t.Fatalf("expected 3 widgets (hot_board, hot_ticker, zhihu_hot), got %d", len(pHot.Manifest.Widgets))
+	}
+
+	// Render hot_board, hot_ticker, zhihu_hot, and hot_hub window.
+	boardNode, err := pHot.Runtime.Render(plugin.RenderContext{
+		PluginID: pHot.Manifest.ID, WidgetID: "hot_board", Width: 420, Height: 420,
+	})
+	if err != nil {
+		t.Fatalf("hot_board render failed: %v", err)
+	}
+	boardTxt := nodeTextDump(boardNode)
+	for _, want := range []string{"知乎", "微博", "B站", "抖音", "百度", "聚合中心"} {
+		if !strings.Contains(boardTxt, want) {
+			t.Fatalf("expected %q in hot_board, got %q", want, boardTxt)
+		}
+	}
+
+	tickerNode, err := pHot.Runtime.Render(plugin.RenderContext{
+		PluginID: pHot.Manifest.ID, WidgetID: "hot_ticker", Width: 420, Height: 200,
+	})
+	if err != nil || !strings.Contains(nodeTextDump(tickerNode), "微博热搜") {
+		t.Fatalf("unexpected hot_ticker render: err=%v text=%q", err, nodeTextDump(tickerNode))
+	}
+
+	wr := pHot.Runtime.(plugin.WindowRuntime)
+	hubNode, err := wr.RenderWindow(plugin.WindowContext{
+		PluginID: pHot.Manifest.ID, WindowID: "hot_hub", Width: 780, Height: 580, Config: map[string]string{"source": "juejin"},
+	})
+	if err != nil {
+		t.Fatalf("hot_hub render failed: %v", err)
+	}
+	hubTxt := nodeTextDump(hubNode)
+	for _, want := range []string{"知乎热榜", "微博热搜", "B站热搜", "B站热门", "抖音热榜", "百度热搜", "今日头条", "贴吧热议", "澎湃新闻", "腾讯热点", "掘金热榜", "少数派", "V2EX 热门"} {
+		if !strings.Contains(hubTxt, want) {
+			t.Fatalf("expected source %q in hot_hub window, got %q", want, hubTxt)
+		}
+	}
+
+	// Verify open_hub request carries active source.
+	openHub, err := pHot.Runtime.HandleAction(plugin.ActionEvent{
+		WidgetID: "hot_board", Action: "open_hub", Payload: "v2ex",
+	})
+	if err != nil || openHub.OpenWindow == nil || openHub.OpenWindow.ID != "hot_hub" || openHub.OpenWindow.Config["source"] != "v2ex" {
+		t.Fatalf("unexpected open_hub result: %+v err=%v", openHub, err)
+	}
+
+	// Verify live Zhihu hot-list-web schema (title_area.text / excerpt_area.text / metrics_area.text / link.url).
+	// Run inside goja via NewJSRuntime? We can inspect the live fetch helper with an optional live env test below!
+	if os.Getenv("LAN_TEST_HOT_LIVE") == "1" {
+		sources := []string{"zhihu", "weibo", "bilibili", "bilibili_popular", "douyin", "baidu", "toutiao", "tieba", "thepaper", "tencent", "juejin", "sspai", "v2ex"}
+		for _, sid := range sources {
+			res, err := pHot.Runtime.HandleAction(plugin.ActionEvent{WidgetID: "hot_board", Action: "refresh", Payload: sid})
+			if err != nil {
+				t.Fatalf("live refresh(%s) error: %v", sid, err)
+			}
+			if !res.RefreshWidgets || !strings.Contains(res.Toast, "已更新") {
+				t.Fatalf("live refresh(%s) failed: %+v", sid, res)
+			}
+			t.Logf("[LIVE OK] %s -> %s", sid, res.Toast)
+		}
+		// Render live cached hot_board and hot_hub PNGs if requested.
+		a := New()
+		a.Plugins = mgr
+		a.registerPluginWidgets()
+		a.State.Slots = nil
+		a.State.Grid.Density = 6
+		a.State.SetCanvasSize(1280, 680)
+		_, _ = a.State.AddWidgetSlotIn(true, plugin.WidgetKind("com.lanmountain.hot", "hot_board"), "全网热榜", 4, 4)
+		_, _ = a.State.AddWidgetSlotIn(true, plugin.WidgetKind("com.lanmountain.hot", "hot_ticker"), "热点速览", 4, 2)
+		a.syncAll()
+		tt := ui.NewTester(a.DesktopView, 1280, 760)
+		tt.Frame()
+		outDir := `C:\Users\lincu\.gemini\antigravity\brain\298ed353-0987-43fe-83b1-27822d058eb0\scratch`
+		_ = os.MkdirAll(outDir, 0o755)
+		f, _ := os.Create(filepath.Join(outDir, "hot_v2_live.png"))
+		defer f.Close()
+		_ = png.Encode(f, tt.Image())
+	}
+}
